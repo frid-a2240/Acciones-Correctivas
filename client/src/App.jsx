@@ -1,0 +1,62 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { api, getToken, ruta } from './api.js';
+import { Ctx } from './ctx.js';
+import Layout from './components/Layout.jsx';
+import Login from './pages/Login.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import NuevaCapa from './pages/NuevaCapa.jsx';
+import CapaDetalle from './pages/CapaDetalle.jsx';
+import Reporte from './pages/Reporte.jsx';
+import Usuarios from './pages/Usuarios.jsx';
+import Indicadores from './pages/Indicadores.jsx';
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [users, setUsers] = useState([]);
+  const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    if (!getToken()) { setReady(true); return; }
+    api('/me').then(setUser).catch(() => {}).finally(() => setReady(true));
+  }, []);
+
+  useEffect(() => {
+    const out = () => setUser(null);
+    window.addEventListener('capa:logout', out);
+    return () => window.removeEventListener('capa:logout', out);
+  }, []);
+
+  const loadUsers = useCallback(() => api('/users').then(setUsers).catch(() => {}), []);
+  useEffect(() => { if (user) loadUsers(); }, [user, loadUsers]);
+
+  const notify = useCallback((msg, type = 'ok') => setToast({ msg, type, id: Date.now() }), []);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => setToast(null), 3400);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  if (!ready) return <div className="splash"><img src={ruta('/logo.png')} alt="" /></div>;
+  if (!user) return <Login onLogin={setUser} />;
+
+  return (
+    <Ctx.Provider value={{ user, setUser, users, loadUsers, notify }}>
+      <Layout>
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/nueva" element={<NuevaCapa />} />
+          <Route path="/capa/:id" element={<CapaDetalle />} />
+          <Route path="/capa/:id/reporte" element={<Reporte />} />
+          <Route path="/usuarios" element={<Usuarios />} />
+          <Route path="/indicadores" element={<Indicadores />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Layout>
+      {toast && (
+        <div key={toast.id} className={`toast ${toast.type}`} role="status">{toast.msg}</div>
+      )}
+    </Ctx.Provider>
+  );
+}

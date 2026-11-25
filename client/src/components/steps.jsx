@@ -1,0 +1,454 @@
+import React from 'react';
+import { CalendarClock, Clock, Fish, Lightbulb, Mail, Paperclip, ShieldCheck, Wand2 } from 'lucide-react';
+import { useApp } from '../ctx.js';
+import {
+  CLASIFICACIONES, FLOWS, FUENTES, PREGUNTAS_5W2H, VERIF_DIAS, addDays, clasificacionesDe, decisionVerificacion,
+  esAuditoria, filasDe, fmtFecha, hoy, problemaD4, problemaManual, verifInfo, verifResultado, verificable,
+} from '../../../shared/flows.js';
+import {
+  ActionTable, DateInput, DecisionBox, DecisionResultado, Evidencias, FechaFija, Field, MarcaVerif, PersonInput, Segmented,
+} from './ui.jsx';
+import { Pescado } from './Pescado.jsx';
+
+const COLS_ACCION = [
+  { key: 'actividad', label: 'Actividad', type: 'textarea', w: '2fr', placeholder: '¿Qué se va a hacer?' },
+  { key: 'responsable', label: 'Responsable', type: 'person', w: '1.3fr' },
+  { key: 'correo', label: 'Correo', type: 'email', w: '1.3fr' },
+  { key: 'fecha', label: 'Fecha', type: 'date', w: '150px' },
+  { key: 'estatus', label: 'Estatus', type: 'status', w: '135px' },
+];
+
+function Seccion({ icon: Icon, title, desc, children }) {
+  return (
+    <section className="sec">
+      <div className="sec-head">
+        {Icon && <span className="sec-icon"><Icon size={17} /></span>}
+        <div><h4>{title}</h4>{desc && <p>{desc}</p>}</div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Lista de clasificaciones del tipo (CAPA o 5W+2H); los hallazgos de auditoría van agrupados */
+function ClasificacionSelect({ tipo, value, onChange }) {
+  const legado = value && !clasificacionesDe(tipo).includes(value); // valor de antes de este catálogo
+  return (
+    <select value={value || ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Selecciona…</option>
+      {legado && <option value={value}>{value} (anterior)</option>}
+      {(CLASIFICACIONES[tipo] || []).map((c) => (typeof c === 'string'
+        ? <option key={c} value={c}>{c}</option>
+        : (
+          <optgroup key={c.grupo} label={c.grupo}>
+            {c.opciones.map((o) => <option key={o} value={o}>{o.split(' · ').pop()}</option>)}
+          </optgroup>
+        )))}
+    </select>
+  );
+}
+
+// ---------- Registro (encabezado) ----------
+export function RegistroForm({ h, set, tipo }) {
+  const flow = FLOWS[tipo];
+  const calc = h.fechaEmision ? addDays(h.fechaEmision, flow.totalDias) : '';
+  const aud = esAuditoria(h.clasificacion); // NC mayor / menor: la fuente indica si la auditoría fue interna o externa
+  return (
+    <div className="form-grid">
+      <Field
+        label={aud ? <>Fuente <span className="lbl-aud">/ Auditoría</span></> : 'Fuente'}
+        hint={aud ? '¿El hallazgo viene de una auditoría interna o de una externa (cliente, certificadora)?' : undefined}
+      >
+        <Segmented options={FUENTES.map((f) => [f, aud ? `Auditoría ${f.toLowerCase()}` : f])} value={h.fuente} onChange={(v) => set({ fuente: v })} />
+      </Field>
+      <Field label="Clasificación *">
+        <ClasificacionSelect tipo={tipo} value={h.clasificacion} onChange={(v) => set({ clasificacion: v })} />
+      </Field>
+      <Field label="Descripción de la no conformidad *" wide>
+        <textarea rows={4} value={h.descripcion || ''} placeholder="Describe brevemente qué se encontró…" onChange={(e) => set({ descripcion: e.target.value })} />
+      </Field>
+      <Field label="Responsable" hint="Escribe y elige de la lista para llenar los demás datos">
+        <PersonInput
+          value={h.responsable}
+          placeholder="Nombre del responsable"
+          onChange={(v) => set({ responsable: v })}
+          onPick={(u) => set({ responsable: u.nombre, responsableCorreo: u.email, departamento: u.departamento, puesto: u.puesto })}
+        />
+      </Field>
+      <Field label="Correo del responsable">
+        <input type="email" value={h.responsableCorreo || ''} onChange={(e) => set({ responsableCorreo: e.target.value })} placeholder="correo@..." />
+      </Field>
+      <Field label="Departamento / Área"><input value={h.departamento || ''} onChange={(e) => set({ departamento: e.target.value })} /></Field>
+      <Field label="Puesto"><input value={h.puesto || ''} onChange={(e) => set({ puesto: e.target.value })} /></Field>
+      <Field label="Emisor / Originador">
+        <PersonInput value={h.emisor} onChange={(v) => set({ emisor: v })} placeholder="Quién detectó / emite" />
+      </Field>
+      <Field label="Referencia" hint="Auditoría, queja, cláusula, folio externo…">
+        <input value={h.referencia || ''} onChange={(e) => set({ referencia: e.target.value })} />
+      </Field>
+      <Field label="Fecha de emisión">
+        <DateInput value={h.fechaEmision || ''} max={hoy()} onChange={(v) => v && set({ fechaEmision: v })} />
+      </Field>
+      <Field label="Fecha límite de cierre" hint={`Automática: emisión + ${flow.totalDias} días. No se puede modificar.`}>
+        <FechaFija value={calc} titulo="La calcula el sistema; nadie la puede cambiar" />
+      </Field>
+      <Field label="Evidencia" wide>
+        <Evidencias files={h.evidencias || []} onChange={(v) => set({ evidencias: v })} />
+      </Field>
+    </div>
+  );
+}
+
+// ---------- 5W + 2H ----------
+export function W5H2Fields({ data, set }) {
+  return (
+    <div className="w5h2">
+      {PREGUNTAS_5W2H.map(([k, l, hint, significado]) => (
+        <label key={k} className="w-item">
+          <span className="w-q">{l} <small className="w-desc">({significado})</small></span>
+          <textarea rows={2} placeholder={hint} value={data[k] || ''} onChange={(e) => set({ ...data, [k]: e.target.value })} />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export function EquipoStep({ data, set }) {
+  return (
+    <>
+      <Seccion title="Equipo multidisciplinario" desc="¿Quiénes participan en la solución?">
+        <ActionTable
+          rows={data.equipo || []}
+          onChange={(v) => set({ ...data, equipo: v })}
+          addLabel="Agregar integrante"
+          empty="Agrega a las personas del equipo."
+          columns={[
+            { key: 'nombre', label: 'Nombre', type: 'person', w: '1.4fr' },
+            { key: 'departamento', label: 'Departamento', w: '1fr' },
+            { key: 'puesto', label: 'Puesto', w: '1fr' },
+            { key: 'correo', label: 'Correo', type: 'email', w: '1.3fr' },
+          ]}
+        />
+      </Seccion>
+      <Seccion title="5W + 2H" desc="Responde lo que aplique; no es obligatorio llenar todo.">
+        <W5H2Fields data={data} set={set} />
+      </Seccion>
+      <Field label="Descripción detallada del problema" hint="Este texto pasa en automático a F4 · Problema / No conformidad a analizar." wide className="highlight desc-det">
+        <textarea
+          rows={4}
+          className="auto-grow"
+          value={data.descripcionDetallada || ''}
+          placeholder="Describe el problema a detalle, con base en las respuestas de arriba"
+          onChange={(e) => set({ ...data, descripcionDetallada: e.target.value })}
+        />
+      </Field>
+    </>
+  );
+}
+
+function AvisoCorreo({ texto }) {
+  return <div className="note"><Mail size={16} /> {texto}</div>;
+}
+
+const useVerificadores = () => {
+  const { users } = useApp();
+  return users.filter((u) => u.rol === 'verificador' && u.activo).map((u) => u.nombre).join(', ') || 'el verificador';
+};
+
+/** Tabla de actividades con su verificación (solo el verificador) y su propia evidencia */
+function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad' }) {
+  const cols = [
+    ...COLS_ACCION.filter((c) => c.key !== 'estatus'),
+    {
+      key: 'verificacion',
+      label: 'Verificación',
+      w: '150px',
+      // antes de este cambio las actividades no se verificaban una por una
+      render: (r) => (legado && (r.verificacion || 'Pendiente') === 'Pendiente' ? <div className="cell-ro">—</div> : (
+        <MarcaVerif valor={r.verificacion || 'Pendiente'} por={r.verificadoPor} fecha={r.verificadoFecha} canVerify={canVerify && !!r.id} onSet={(v, com) => onVerificar(r.id, v, com)} />
+      )),
+    },
+  ];
+  const fija = (r) => r.verificacion === 'Verificado';
+  return (
+    <ActionTable
+      rows={rows}
+      onChange={onChange}
+      columns={cols}
+      readOnly={readOnly}
+      empty={empty}
+      filaFija={fija}
+      sinQuitar={(r) => r.verificacion === 'Rechazado'}
+      detalle={(r, i, setRow) => (
+        <>
+          {r.verificacion === 'Rechazado' && r.verifComentario && (
+            <div className="verif-motivo"><b>Rechazada:</b> {r.verifComentario}</div>
+          )}
+          {r.verificacion !== 'Rechazado' && r.rechazoPrevio?.comentario && (
+            <div className="verif-motivo previo"><b>Rechazo anterior{r.rechazoPrevio.fecha ? ` (${fmtFecha(r.rechazoPrevio.fecha)})` : ''}:</b> {r.rechazoPrevio.comentario}</div>
+          )}
+          <div className="acc-evid">
+            <span className="acc-evid-lbl"><Paperclip size={13} /> Evidencia de la {que} {i + 1}</span>
+            <Evidencias compact readOnly={readOnly || fija(r)} files={r.evidencias || []} onChange={(v) => setRow({ evidencias: v })} />
+          </div>
+        </>
+      )}
+    />
+  );
+}
+
+function EvidenciaGeneral({ data, set, readOnly }) {
+  if (!(data.evidencias || []).length) return null;
+  return (
+    <Seccion title="Evidencia general" desc="Archivos que se subieron antes de que cada actividad tuviera su propia evidencia.">
+      <Evidencias readOnly={readOnly} files={data.evidencias} onChange={(v) => set({ ...data, evidencias: v })} />
+    </Seccion>
+  );
+}
+
+export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, legado }) {
+  const verificadores = useVerificadores();
+  return (
+    <>
+      <Seccion
+        title="Acciones de contención"
+        desc={`Acciones inmediatas para contener el problema. Cada actividad lleva su propia evidencia. La verificación la marca ${verificadores}.`}
+      >
+        <TablaActividades rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} />
+      </Seccion>
+      <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
+      {!readOnly && <AvisoCorreo texto={`Al presionar «Completar paso» se envía un correo a cada responsable con sus acciones y se avisa a ${verificadores} para verificarlas.`} />}
+    </>
+  );
+}
+
+/**
+ * Verificación de un paso (D1 a D5): marca, fecha límite (solo la ve el verificador) y evidencia de la verificación.
+ * En D3 y D5 la marca va por actividad; aquí solo se resume.
+ */
+export function VerificacionPaso({ doc, def, st, user, onVerificarPaso, onEvidencia }) {
+  const verificadores = useVerificadores();
+  if (!def.verifica) return null;
+  const abierta = verificable(doc, def);
+  const res = verifResultado(doc, def);
+  const files = st.evidVerif || [];
+  if (!abierta && res === 'Pendiente' && !files.length) {
+    return doc.cerrada ? null : <div className="vp-espera"><ShieldCheck size={16} /> Al completar el paso, lo verifica {verificadores}.</div>;
+  }
+  const esVerif = user.rol === 'verificador';
+  const canVerify = esVerif && abierta;
+  const info = verifInfo(doc, def);
+  const filas = filasDe(def, st);
+  const listas = filas.filter((a) => a.verificacion === 'Verificado').length;
+  const v = st.verificacion;
+  const legado = !v && doc.verificacion?.legado ? doc.verificacion : null;
+  return (
+    <section className={`vp vp-${res}`}>
+      <div className="vp-head">
+        <span className="vp-tit"><ShieldCheck size={18} /> Verificación de {def.short}</span>
+        {filas.length > 0 && !legado ? (
+          <div className="vp-marca">
+            <span className={`chip s-verif s-${res}`}>{res === 'Pendiente' ? 'Por verificar' : res}</span>
+            <small>{listas} de {filas.length} actividad{filas.length === 1 ? '' : 'es'} verificada{filas.length === 1 ? '' : 's'}{canVerify && res !== 'Verificado' ? ' · márcalas en la tabla' : ''}</small>
+          </div>
+        ) : (
+          <div className="vp-marca">
+            <MarcaVerif valor={res} por={v?.por || legado?.por} fecha={v?.fecha || legado?.fecha} canVerify={canVerify && !legado} onSet={onVerificarPaso} que={`${def.short} · ${def.title}`} />
+          </div>
+        )}
+        {esVerif && info.limite && (
+          <span className={`vp-limite st-${info.code}`} title={`${VERIF_DIAS} días desde que se completó. Solo tú ves esta fecha.`}>
+            <CalendarClock size={15} /> Tu fecha límite: <b>{fmtFecha(info.limite)}</b> · {info.plazo}
+          </span>
+        )}
+      </div>
+      {res === 'Rechazado' && !filas.length && v?.comentario && <div className="verif-motivo"><b>Motivo del rechazo:</b> {v.comentario}</div>}
+      {res !== 'Rechazado' && st.rechazoPrevio?.comentario && !filas.length && (
+        <div className="verif-motivo previo"><b>Rechazo anterior ({fmtFecha(st.rechazoPrevio.fecha)}):</b> {st.rechazoPrevio.comentario}</div>
+      )}
+      <div className="acc-evid">
+        <span className="acc-evid-lbl"><Paperclip size={13} /> Evidencia de la verificación</span>
+        <Evidencias compact readOnly={!canVerify} files={files} onChange={onEvidencia} />
+      </div>
+    </section>
+  );
+}
+
+/** Lista de los 5 porqués (CAPA · Causa raíz y 5W+2H · 5 porqués) */
+export function CincoPorques({ data, set }) {
+  const pq = data.porques || ['', '', '', '', ''];
+  return (
+    <Seccion icon={Lightbulb} title="5 porqués" desc="Pregunta «¿por qué?» hasta llegar al origen. No es obligatorio llenar los 5: si llegas antes a la causa, ahí termina.">
+      <div className="pq2-list">
+        {pq.map((v, i) => (
+          <label key={i} className="pq2">
+            <span className="pq2-n">{i + 1}</span>
+            <span className="pq2-l">¿Por qué?</span>
+            <textarea
+              rows={1}
+              value={v}
+              placeholder="Escribe tu respuesta…"
+              onChange={(e) => { const n = [...pq]; n[i] = e.target.value; set({ ...data, porques: n }); }}
+            />
+          </label>
+        ))}
+      </div>
+    </Seccion>
+  );
+}
+
+export function CausaStep({ data, set, doc, editable }) {
+  // El problema se toma solo de la «Descripción detallada» de D1-D2, mientras nadie lo ajuste a mano
+  const auto = doc.steps.D1?.data?.descripcionDetallada || '';
+  const manual = problemaManual(data);
+  return (
+    <>
+      <Field
+        label="Problema / No conformidad a analizar"
+        wide
+        hint={manual ? 'Ajustado a mano.' : auto ? 'Viene en automático de la «Descripción detallada del problema» de F1-F2.' : 'Se llena solo con la «Descripción detallada del problema» de F1-F2.'}
+      >
+        <textarea
+          rows={3}
+          className="auto-grow"
+          value={problemaD4(doc)}
+          placeholder={doc.header.descripcion || 'Efecto a analizar'}
+          onChange={(e) => set({ ...data, problema: e.target.value, problemaAuto: false })}
+        />
+      </Field>
+      {editable && auto && manual && data.problema !== auto && (
+        <button type="button" className="link regen" onClick={() => set({ ...data, problema: '', problemaAuto: true })}>
+          <Wand2 size={14} /> Volver a usar la descripción de F1-F2
+        </button>
+      )}
+      <div className="d4-sep" />
+      <Seccion icon={Fish} title="Diagrama de pescado (6M)" desc="Escribe la posible causa en cada espina; si hay más, usa «+ Agregar causa» (hasta 3). Llena solo las que apliquen.">
+        <Pescado ish={data.ishikawa || {}} readOnly={!editable} onChange={(v) => set({ ...data, ishikawa: v })} />
+      </Seccion>
+      <CincoPorques data={data} set={set} />
+      <Field label="Causa raíz identificada" wide className="highlight">
+        <textarea rows={3} value={data.causaRaiz || ''} onChange={(e) => set({ ...data, causaRaiz: e.target.value })} placeholder="Conclusión del análisis" />
+      </Field>
+    </>
+  );
+}
+
+export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado }) {
+  const verificadores = useVerificadores();
+  const props = { readOnly, canVerify, onVerificar, legado };
+  return (
+    <>
+      <Seccion title="Acciones correctivas" desc={`Acciones para eliminar la causa raíz. Cada actividad lleva su propia evidencia. La verificación la marca ${verificadores}.`}>
+        <TablaActividades {...props} que="acción correctiva" rows={data.correctivas} onChange={(v) => set({ ...data, correctivas: v })} />
+      </Seccion>
+      <Seccion title="Acciones preventivas (evitar que se repita)">
+        <TablaActividades {...props} que="acción preventiva" rows={data.preventivas} onChange={(v) => set({ ...data, preventivas: v })} empty={readOnly ? 'Sin acciones preventivas.' : undefined} />
+      </Seccion>
+      <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
+      {!readOnly && <AvisoCorreo texto={`Completa este paso cuando ya se cumplieron las acciones: se avisa a ${verificadores} y empiezan a contar sus ${VERIF_DIAS} días para verificar.`} />}
+    </>
+  );
+}
+
+export function TratamientoStep({ data, set }) {
+  return (
+    <>
+      <Seccion title="Acciones de tratamiento">
+        <ActionTable
+          rows={data.acciones || []}
+          onChange={(v) => set({ ...data, acciones: v })}
+          columns={[
+            { key: 'actividad', label: 'Acción', type: 'textarea', w: '2fr' },
+            { key: 'responsable', label: 'Nombre', type: 'person', w: '1.3fr' },
+            { key: 'puesto', label: 'Puesto', w: '1fr' },
+            { key: 'correo', label: 'Correo', type: 'email', w: '1.3fr' },
+            { key: 'fecha', label: 'Fecha', type: 'date', w: '150px' },
+            { key: 'estatus', label: 'Estatus', type: 'status', w: '135px' },
+          ]}
+        />
+      </Seccion>
+      <Seccion title="Evidencia">
+        <Evidencias files={data.evidencias || []} onChange={(v) => set({ ...data, evidencias: v })} />
+      </Seccion>
+      <AvisoCorreo texto="Al completar se envía correo a los responsables y se avisa a N. Valdez para verificar." />
+    </>
+  );
+}
+
+function ResumenPlan({ doc, flow }) {
+  const d = doc.steps[flow.planKey].data || {};
+  const cols = [
+    { key: 'actividad', label: 'Actividad', w: '2fr' },
+    { key: 'responsable', label: 'Responsable', w: '1.2fr' },
+    { key: 'fecha', label: 'Fecha', type: 'date', w: '110px' },
+    { key: 'estatus', label: 'Estatus', w: '110px' },
+  ];
+  const rows = d.acciones || [];
+  return (
+    <Seccion icon={Clock} title="Plan a verificar" desc={`Acciones registradas en ${flow.steps.find((s) => s.key === flow.planKey).short}.`}>
+      <ActionTable rows={rows} columns={cols} readOnly empty="El plan no tiene acciones registradas." />
+    </Seccion>
+  );
+}
+
+export function VerificacionStep({ doc, flow, st, data, set, canVerify, onVerify }) {
+  const { users } = useApp();
+  const verificadores = users.filter((u) => u.rol === 'verificador' && u.activo).map((u) => u.nombre).join(', ') || 'el verificador';
+  return (
+    <>
+      <ResumenPlan doc={doc} flow={flow} />
+      <Seccion title="¿Se implementaron todas las acciones de tratamiento?">
+        <Segmented options={[['Sí', 'Sí'], ['No', 'No']]} value={data.implementadas} onChange={(v) => set({ ...data, implementadas: v })} />
+        <Field label="Evidencia / comentarios" wide>
+          <textarea rows={3} value={data.comentarios || ''} onChange={(e) => set({ ...data, comentarios: e.target.value })} />
+        </Field>
+      </Seccion>
+      <Seccion title="Evidencia de la verificación">
+        <Evidencias files={data.evidencias || []} onChange={(v) => set({ ...data, evidencias: v })} />
+      </Seccion>
+
+      {st.decision && <DecisionResultado decision={st.decision} etiqueta="Verificación del plan de acción" />}
+      {!st.done && (canVerify ? (
+        <DecisionBox
+          titulo="Estatus de la verificación del plan de acción"
+          nota="Al aprobar se notifica a Jesús e Israel para la aprobación final. Al rechazar, el plan regresa al responsable."
+          aprobarLabel="Aprobar verificación"
+          rechazarLabel="Rechazar"
+          onDecide={(ok, comentario) => onVerify(ok ? 'aprobado' : 'rechazado', comentario)}
+        />
+      ) : (
+        <div className="waiting"><ShieldCheck size={18} /> Pendiente de verificación por {verificadores}.</div>
+      ))}
+    </>
+  );
+}
+
+export function AprobacionStep({ doc, flow, st, canApprove, onApprove }) {
+  const { users } = useApp();
+  const verificadores = useVerificadores();
+  const verif = decisionVerificacion(doc);
+  const aprobadores = users.filter((u) => u.rol === 'aprobador_final' && u.activo).map((u) => u.nombre).join(' o ') || 'el aprobador final';
+  return (
+    <>
+      {verif ? (
+        <DecisionResultado decision={verif} etiqueta="Verificación" />
+      ) : (
+        <div className="note warn"><Clock size={16} /> Aún no queda todo verificado. La {flow.label} se puede aprobar hasta que {verificadores} verifique{flow.verifKey ? ' el plan' : ' todos los pasos'}.</div>
+      )}
+      {st.decision && <DecisionResultado decision={st.decision} etiqueta={`Aprobación de la ${flow.label}`} />}
+      {st.done ? (
+        <div className="closed-banner"><ShieldCheck size={20} /> {flow.label} cerrada el {fmtFecha(st.fechaContestacion)}</div>
+      ) : !verif ? null : canApprove ? (
+        <DecisionBox
+          titulo={`Aprobación de la ${flow.label}`}
+          nota="Al aprobar, la CAPA queda cerrada y se avisa al responsable y al equipo."
+          aprobarLabel={`Aprobar ${flow.label}`}
+          rechazarLabel="Rechazar"
+          onDecide={(ok, comentario) => onApprove(ok ? 'aprobada' : 'rechazada', comentario)}
+        />
+      ) : (
+        <div className="waiting"><ShieldCheck size={18} /> Pendiente de aprobación por {aprobadores}.</div>
+      )}
+    </>
+  );
+}

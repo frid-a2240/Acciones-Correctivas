@@ -1,0 +1,364 @@
+// Configuración compartida (servidor y cliente) de los flujos CAPA y 5W+2H.
+// Si cambian los días de algún paso, solo se edita aquí.
+
+export const ROLES = {
+  participante: 'Participante',
+  verificador: 'Aprobador (Verificador)',
+  aprobador_final: 'Aprobador final',
+  admin: 'Administrador SGI',
+};
+
+// offset = días desde la fecha de emisión en que vence el paso (acumulado)
+export const FLOWS = {
+  CAPA: {
+    key: 'CAPA',
+    label: 'CAPA',
+    nombre: 'Acción Correctiva / Acción Preventiva',
+    descripcion: 'Análisis completo 8D: contención, causa raíz y plan de acción. Cada paso se verifica al completarse; al final se aprueba y cierra.',
+    prefijo: 'CAPA',
+    totalDias: 38,
+    planKey: 'D5',
+    verifKey: null, // la CAPA no tiene paso de verificación: cada paso con verifica:true se verifica al completarse
+    aprobKey: 'D8',
+    steps: [
+      { key: 'D0', short: 'Emisión', title: 'Registro de la no conformidad', kind: 'registro', offset: 0 },
+      { key: 'D1', short: 'F1-F2', title: 'Equipo y descripción del problema', kind: 'equipo', offset: 3, dias: 3, verifica: true },
+      { key: 'D3', short: 'F3', title: 'Acciones de contención', kind: 'contencion', offset: 3, dias: 3, verifica: true, tablas: ['acciones'] },
+      { key: 'D4', short: 'F4', title: 'Causa raíz', kind: 'causa', offset: 10, dias: 7, verifica: true },
+      { key: 'D5', short: 'F5', title: 'Plan de acción', kind: 'plan', offset: 24, dias: 14, verifica: true, tablas: ['correctivas', 'preventivas'], obligatorias: { correctivas: 'acción correctiva', preventivas: 'acción preventiva' } },
+      { key: 'D8', short: 'Cierre', title: 'Aprobación y cierre', kind: 'aprobacion', offset: 38 },
+    ],
+  },
+  W5H2: {
+    key: 'W5H2',
+    label: '5W+2H',
+    nombre: 'Reporte de No Conformidad / Observación / Oportunidad de Mejora',
+    descripcion: 'Análisis rápido 5W+2H con 5 porqués, acciones de tratamiento, verificación y cierre.',
+    prefijo: '5W2H',
+    totalDias: 28,
+    planKey: 'F4',
+    verifKey: 'F5',
+    aprobKey: 'CIERRE',
+    steps: [
+      { key: 'F1', short: 'F1', title: 'Registro', kind: 'registro', offset: 0 },
+      { key: 'F2', short: 'F2', title: 'Análisis 5W+2H', kind: 'w5h2', offset: 7, dias: 7 },
+      { key: 'F3', short: 'F3', title: '5 porqués', kind: 'porques', offset: 14, dias: 7 },
+      { key: 'F4', short: 'F4', title: 'Acciones de tratamiento', kind: 'tratamiento', offset: 14, dias: 7 },
+      { key: 'F5', short: 'F5', title: 'Verificación', kind: 'verificacion', offset: 28, dias: 14 },
+      { key: 'CIERRE', short: 'Cierre', title: 'Aprobación y cierre', kind: 'aprobacion', offset: 28 },
+    ],
+  },
+};
+
+export const FUENTES = ['Interna', 'Externa'];
+// Clasificaciones permitidas según el tipo. Un grupo se muestra como subtítulo en la lista.
+export const AUDITORIA = 'Hallazgo de auditoría';
+export const CLASIFICACIONES = {
+  CAPA: [
+    'Queja de cliente',
+    { grupo: AUDITORIA, opciones: [`${AUDITORIA} · No conformidad mayor`, `${AUDITORIA} · No conformidad menor`] },
+    'Inspección de calidad',
+    'Incumplimiento de indicadores de desempeño',
+  ],
+  W5H2: ['Oportunidad de mejora', 'Observación'],
+};
+/** Lista plana de clasificaciones válidas para un tipo */
+export const clasificacionesDe = (tipo) => (CLASIFICACIONES[tipo] || []).flatMap((c) => (typeof c === 'string' ? [c] : c.opciones));
+/** ¿La clasificación es un hallazgo de auditoría (No conformidad mayor / menor)? */
+export const esAuditoria = (clasificacion) => String(clasificacion || '').startsWith(AUDITORIA);
+/** Fuente para mostrar: en hallazgos de auditoría dice "Auditoría interna / externa" */
+export const fuenteTexto = (h = {}) => {
+  if (!h.fuente) return '—';
+  return esAuditoria(h.clasificacion) ? `Auditoría ${h.fuente.toLowerCase()}` : h.fuente;
+};
+export const ESTATUS_ACCION = ['Pendiente', 'En proceso', 'Completada'];
+// Verificación de cada paso / actividad (D1 a D5): solo la marca el verificador. Rechazado lleva motivo.
+export const VERIF_OPCIONES = ['Pendiente', 'Verificado', 'Rechazado'];
+// Días que tiene el verificador para verificar cada paso, contados desde que se completa
+// (en D5, desde que se completan las acciones correctivas y preventivas)
+export const VERIF_DIAS = 14;
+/** Identificador corto para cada fila de una tabla de acciones */
+export const nuevoIdFila = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export const SEIS_M = [
+  ['maquinaria', 'Maquinaria'],
+  ['metodo', 'Método'],
+  ['manoObra', 'Mano de obra'],
+  ['materiales', 'Materiales'],
+  ['medioAmbiente', 'Medio ambiente'],
+  ['mediciones', 'Mediciones'],
+];
+
+// Causas por espina del diagrama de pescado (D4)
+export const MAX_CAUSAS = 3;
+/** Causas de una M como lista (al menos un espacio). Antes se guardaba un solo texto. */
+export const causasDe = (ish, k) => {
+  const v = ish?.[k];
+  const lista = (Array.isArray(v) ? v : [v]).map((x) => (typeof x === 'string' ? x : '')).slice(0, MAX_CAUSAS);
+  return lista.length ? lista : [''];
+};
+export const hayCausas = (ish) => SEIS_M.some(([k]) => causasDe(ish, k).some((c) => c.trim()));
+
+// [clave, pregunta, ejemplo (placeholder), qué se escribe ahí]
+export const PREGUNTAS_5W2H = [
+  ['que', '¿Qué?', 'Ej. Falta el registro de inspección de la grúa', 'Qué pasó exactamente: el problema, defecto o falla que se encontró'],
+  ['porque', '¿Por qué?', 'Ej. Incumple el procedimiento de inspección diaria', 'Por qué es un problema: qué requisito, norma o especificación no se cumple; no es causa raíz'],
+  ['donde', '¿Dónde?', 'Ej. Muelle 2, área de maniobras', 'Dónde se detectó: área, proceso, equipo o lugar'],
+  ['cuando', '¿Cuándo?', 'Ej. 12-nov-2026, turno nocturno', 'Cuándo ocurrió o se detectó: fecha, turno u hora'],
+  ['quien', '¿Quién?', 'Ej. Auditor del cliente; afecta a Operaciones', 'Quién lo detectó y a quién afecta: persona, área o cliente'],
+  ['como', '¿Cómo?', 'Ej. Durante la auditoría del cliente', 'Cómo se detectó o cómo ocurrió: inspección, auditoría, queja, recorrido…'],
+  ['cuanto', '¿Cuánto?', 'Ej. 3 registros faltantes en una semana', 'Cuánto: cantidad, magnitud, frecuencia o costo del problema'],
+];
+
+// ---------- Problema a analizar (D4): se toma solo de la descripción detallada de D1-D2 ----------
+/** ¿El problema de D4 lo ajustaron a mano? (entonces ya no se toma de D1-D2) */
+export const problemaManual = (d4 = {}) => d4.problemaAuto === false || (d4.problemaAuto === undefined && !!d4.problema);
+/** Texto del problema a mostrar en D4 */
+export function problemaD4(doc) {
+  const d4 = doc?.steps?.D4?.data || {};
+  if (problemaManual(d4)) return d4.problema;
+  return doc?.steps?.D1?.data?.descripcionDetallada || d4.problema || '';
+}
+
+export const HEADER_FIELDS = [
+  'fuente', 'clasificacion', 'responsable', 'responsableCorreo', 'departamento', 'puesto',
+  'emisor', 'referencia', 'fechaEmision', 'descripcion', 'evidencias',
+];
+// La fecha límite de cierre (header.fechaCierre) NO está aquí: siempre la calcula el sistema.
+
+// ---------- Fechas (siempre 'YYYY-MM-DD', hora local) ----------
+const pad = (n) => String(n).padStart(2, '0');
+export const toISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const hoy = () => toISO(new Date());
+const parse = (iso) => {
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+export function addDays(iso, n) {
+  const d = parse(iso);
+  d.setDate(d.getDate() + n);
+  return toISO(d);
+}
+/** días de a → b (positivo si b es posterior) */
+export function diffDays(a, b) {
+  return Math.round((parse(b) - parse(a)) / 86400000);
+}
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+/** 'YYYY-MM-DD' → '11-sep-2026' (el mes siempre con nombre) */
+export function fmtFecha(iso, conAnio = true) {
+  if (!iso) return '—';
+  const d = parse(iso);
+  if (isNaN(d)) return '—';
+  return `${pad(d.getDate())}-${MESES[d.getMonth()]}${conAnio ? '-' + d.getFullYear() : ''}`;
+}
+/** Fecha y hora (timestamp) → '11-sep-2026 14:05' */
+export function fmtFechaHora(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (isNaN(d)) return '—';
+  return `${pad(d.getDate())}-${MESES[d.getMonth()]}-${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// ---------- Documento CAPA ----------
+export const flowOf = (doc) => FLOWS[doc.tipo];
+
+export function nuevoDoc(tipo, header = {}, creadoPor = '') {
+  const flow = FLOWS[tipo];
+  const h = {
+    fuente: 'Interna', clasificacion: '', responsable: '', responsableCorreo: '', departamento: '',
+    puesto: '', emisor: creadoPor, referencia: '', fechaEmision: hoy(), fechaCierre: null,
+    descripcion: '', evidencias: [],
+  };
+  for (const k of HEADER_FIELDS) if (header[k] !== undefined && header[k] !== null && header[k] !== '') h[k] = header[k];
+  const steps = {};
+  for (const s of flow.steps) {
+    steps[s.key] = { done: false, fechaCompromiso: null, fechaContestacion: null, completadoPor: null, manual: false, data: {} };
+  }
+  const reg = steps[flow.steps[0].key];
+  reg.done = true;
+  reg.fechaContestacion = h.fechaEmision;
+  reg.completadoPor = creadoPor;
+  const doc = { tipo, folio: null, header: h, steps, rechazo: null, cerrada: false, historial: [], creadoPor, creado: new Date().toISOString() };
+  recalc(doc);
+  return doc;
+}
+
+/**
+ * Calcula las fechas límite (campo fechaCompromiso) de cada paso y la de cierre.
+ * Son SIEMPRE automáticas (emisión + días del paso): nadie las puede cambiar a mano.
+ */
+export function recalc(doc) {
+  const flow = flowOf(doc);
+  const em = doc.header.fechaEmision || hoy();
+  for (const s of flow.steps) {
+    const st = doc.steps[s.key];
+    st.fechaCompromiso = addDays(em, s.offset);
+    st.manual = false;
+  }
+  doc.header.fechaCierre = addDays(em, flow.totalDias);
+  doc.header.fechaCierreManual = false;
+  return doc;
+}
+
+const hace = (n) => `hace ${n} día${n === 1 ? '' : 's'}`;
+export function stepInfo(def, st, today = hoy(), cerrada = false) {
+  if (!st) return { code: 'pending', label: 'Pendiente' };
+  if (st.done) return { code: 'done', label: 'Completado' };
+  if (cerrada) return { code: 'pending', label: 'Sin llenar' };
+  if (!st.fechaCompromiso) return { code: 'pending', label: 'Pendiente' };
+  const d = diffDays(today, st.fechaCompromiso);
+  const rech = st.verificacion?.resultado === 'Rechazado';
+  if (d < 0) return { code: 'overdue', label: rech ? `Rechazado · vencido ${hace(-d)}` : `Vencido ${hace(-d)}`, dias: -d };
+  if (rech) return { code: 'soon', label: 'Rechazado · corregir' };
+  if (d === 0) return { code: 'soon', label: 'Vence hoy' };
+  if (d <= 2) return { code: 'soon', label: `Vence en ${d} d` };
+  return { code: 'pending', label: `Faltan ${d} d` };
+}
+
+/** ¿El paso se contestó dentro de su fecha límite? (para indicadores) */
+export const pasoATiempo = (st) => !!st?.done && !(st.fechaCompromiso && st.fechaContestacion && st.fechaContestacion > st.fechaCompromiso);
+
+// ---------- Verificación por paso (CAPA, D1 a D5) ----------
+export const pasosVerificables = (doc) => flowOf(doc).steps.filter((s) => s.verifica);
+/** Todas las actividades (filas) de un paso con tablas (D3, D5) */
+export const filasDe = (def, st) => (def?.tablas || []).flatMap((t) => (Array.isArray(st?.data?.[t]) ? st.data[t] : [])).filter(Boolean);
+/** Qué falta para poder completar el paso (texto), o null si ya se puede */
+export function faltaParaCompletar(def, st) {
+  const faltan = Object.entries(def?.obligatorias || {})
+    .filter(([tabla]) => !(Array.isArray(st?.data?.[tabla]) ? st.data[tabla] : []).some((r) => String(r?.actividad || '').trim()))
+    .map(([, nombre]) => `una ${nombre}`);
+  return faltan.length ? `Para completar ${def.short} agrega al menos ${faltan.join(' y ')}.` : null;
+}
+/** Resultado de la verificación del paso: 'Pendiente' | 'Verificado' | 'Rechazado' */
+export function verifResultado(doc, def) {
+  const st = doc.steps[def.key];
+  if (st?.verificacion) return st.verificacion.resultado;
+  // CAPA anterior: con el paso D6 solo se verificaba el plan de acción
+  if (doc.verificacion?.legado && st?.done && def.key === flowOf(doc).planKey) return 'Verificado';
+  return 'Pendiente';
+}
+/** ¿Se puede marcar ya la verificación? Al completar el paso, o mientras está rechazado (para corregir la marca) */
+export const verificable = (doc, def) => {
+  const st = doc.steps[def.key];
+  return !!def.verifica && !doc.cerrada && !!st && (st.done || st.verificacion?.resultado === 'Rechazado');
+};
+/** Estado y fecha límite (del verificador) de la verificación de un paso */
+export function verifInfo(doc, def, today = hoy()) {
+  const st = doc.steps[def.key];
+  const res = verifResultado(doc, def);
+  if (res === 'Verificado') return { code: 'done', label: 'Verificado', resultado: res, limite: null };
+  if (res === 'Rechazado') return { code: 'overdue', label: 'Rechazado', resultado: res, limite: null };
+  if (!st?.done || doc.cerrada) return { code: 'pending', label: 'Sin verificar', resultado: res, limite: null };
+  const limite = addDays(st.fechaContestacion || today, VERIF_DIAS);
+  const d = diffDays(today, limite);
+  const code = d < 0 ? 'overdue' : d <= 2 ? 'soon' : 'pending';
+  const plazo = d < 0 ? `Vencida ${hace(-d)}` : d === 0 ? 'Vence hoy' : `Faltan ${d} d`;
+  return { code, label: 'Por verificar', resultado: res, limite, plazo };
+}
+/** Pasos completados que el verificador aún no marca */
+export const porVerificar = (doc) => (doc.cerrada ? [] : pasosVerificables(doc).filter((d) => doc.steps[d.key].done && verifResultado(doc, d) === 'Pendiente'));
+export const pasosRechazados = (doc) => (doc.cerrada ? [] : pasosVerificables(doc).filter((d) => verifResultado(doc, d) === 'Rechazado'));
+export const todoVerificado = (doc) => pasosVerificables(doc).every((d) => doc.steps[d.key].done && verifResultado(doc, d) === 'Verificado');
+
+/** Decisión de verificación completa: la del paso F5 (5W+2H) o la de todos los pasos (CAPA). null si falta. */
+export function decisionVerificacion(doc) {
+  const flow = flowOf(doc);
+  if (flow.verifKey) { const st = doc.steps[flow.verifKey]; return st?.done ? st.decision : null; }
+  return doc.verificacion || null;
+}
+/** Firma digital del responsable (su nombre): sale sola cuando ya se verificó todo */
+export function firmaResponsable(doc) {
+  const dec = decisionVerificacion(doc);
+  if (!dec || !/^aprobad/.test(dec.resultado)) return null;
+  const nombre = dec.responsable || doc.header.responsable;
+  return nombre ? { nombre, fecha: dec.fecha } : null;
+}
+
+export function pasoActual(doc) {
+  return flowOf(doc).steps.find((s) => !doc.steps[s.key]?.done) || null;
+}
+
+export function pasosVencidos(doc, today = hoy()) {
+  if (doc.cerrada) return [];
+  return flowOf(doc).steps.filter((s) => stepInfo(s, doc.steps[s.key], today).code === 'overdue');
+}
+
+export function capaEstado(doc, today = hoy()) {
+  const flow = flowOf(doc);
+  if (doc.cerrada) return { code: 'cerrada', label: 'Cerrada', vencida: false, vencidos: [] };
+  const vencidos = pasosVencidos(doc, today);
+  const s = doc.steps;
+  let code = 'proceso';
+  let label = `En proceso · ${pasoActual(doc)?.short || ''}`;
+  if (doc.rechazo) { code = 'rechazada'; label = 'Rechazada · en corrección'; }
+  else if (pasosRechazados(doc).length) { code = 'rechazada'; label = `Rechazada · ${pasosRechazados(doc).map((d) => d.short).join(', ')}`; }
+  else if (decisionVerificacion(doc) && !s[flow.aprobKey].done) { code = 'aprobacion'; label = 'Por aprobar'; }
+  else if (flow.verifKey ? s[flow.planKey].done : pasosVerificables(doc).every((d) => s[d.key].done)) { code = 'verificacion'; label = 'En verificación'; }
+  return { code, label, vencida: vencidos.length > 0, vencidos };
+}
+
+export function progreso(doc) {
+  const steps = flowOf(doc).steps;
+  return Math.round((steps.filter((s) => doc.steps[s.key]?.done).length / steps.length) * 100);
+}
+
+/** Todos los correos ligados a la CAPA (responsable, equipo y responsables de acciones) */
+export function correosCapa(doc) {
+  const out = new Set();
+  if (doc.header.responsableCorreo) out.add(doc.header.responsableCorreo);
+  for (const st of Object.values(doc.steps)) {
+    for (const v of Object.values(st.data || {})) {
+      if (Array.isArray(v)) v.forEach((r) => r && r.correo && out.add(r.correo));
+    }
+  }
+  return [...out];
+}
+
+export function textoBusqueda(doc) {
+  const parts = [doc.folio, doc.tipo === 'W5H2' ? '5w+2h 5w2h' : 'capa'];
+  for (const k of HEADER_FIELDS) if (typeof doc.header[k] === 'string') parts.push(doc.header[k]);
+  for (const st of Object.values(doc.steps)) {
+    for (const v of Object.values(st.data || {})) {
+      if (typeof v === 'string') parts.push(v);
+      else if (Array.isArray(v)) v.forEach((r) => r && typeof r === 'object' && parts.push(...Object.values(r).filter((x) => typeof x === 'string')));
+    }
+  }
+  return parts.join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+// ---------- Permisos de edición ----------
+const mismo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
+/** La CAPA es "suya" si la creó o si es el responsable */
+export function esPropia(user, doc) {
+  if (!user || !doc) return false;
+  if (mismo(doc.header?.responsableCorreo, user.email)) return true;
+  if (doc.creadoPorEmail) return mismo(doc.creadoPorEmail, user.email);
+  return mismo(doc.creadoPor, user.nombre);
+}
+
+/** ¿El paso ya se completó? (el registro cuenta como completado desde que se crea la CAPA) */
+export const pasoCompletado = (doc, def) => !!(def && doc?.steps?.[def.key]?.done);
+
+/**
+ * ¿Puede este usuario editar los datos de este paso?
+ * - CAPA cerrada: nadie.
+ * - Paso ya completado: nadie lo modifica, ni su propio responsable. Solo el administrador
+ *   puede reabrirlo (queda en el historial) o corregir el registro.
+ * - Aprobación final: nadie edita datos (solo se aprueba / rechaza).
+ * - Verificación: SOLO el verificador la llena (en cualquier CAPA); los demás solo la ven.
+ * - Verificador y aprobadores finales: solo editan sus propias CAPAs; las demás son de solo lectura.
+ * - Participantes: pueden editar (excepto verificación y aprobación).
+ */
+export function puedeEditar(user, doc, def) {
+  if (!user || !doc) return false;
+  if (doc.cerrada) return false; // CAPA cerrada: solo lectura para TODOS (el admin solo puede reabrirla)
+  if (user.rol === 'admin') return def?.kind === 'registro' || !pasoCompletado(doc, def);
+  if (pasoCompletado(doc, def)) return false;
+  if (def?.kind === 'aprobacion') return false;
+  if (def?.kind === 'verificacion') return user.rol === 'verificador';
+  if (user.rol === 'verificador' || user.rol === 'aprobador_final') return esPropia(user, doc);
+  return true;
+}
+
+export const normalizar = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');

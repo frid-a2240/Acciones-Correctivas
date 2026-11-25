@@ -1,0 +1,19 @@
+node_modules/
+dist/
+data/
+.env
+logs/
+*.log
+
+# Firmas y respaldos: se copian al servidor a mano, nunca por git
+firmas/
+*.backup
+*_backup.sql
+
+# Material de apoyo (no lo usa el sistema)
+disenos/
+formatos/
+img/
+
+# Configuración propia del servidor (se copia de despliegue/ allá)
+/web.config
