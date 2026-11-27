@@ -384,7 +384,7 @@ textarea.auto-grow { field-sizing: content; min-height: 64px; }
 .verif-motivo.previo { background: var(--navy-l); color: var(--text); }
 .step-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .desc-det { display: flex; margin-top: 6px; }
-.hj-firma-digital { font-family: 'Segoe Script', 'Brush Script MT', cursive; font-size: 17px; color: var(--navy); padding-bottom: 5px; line-height: 1.15; overflow-wrap: anywhere; }
+.hj-firma-digital { font-family: 'Times New Roman', Times, serif; font-style: normal; font-size: 17px; color: var(--navy); padding-bottom: 5px; line-height: 1.15; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .vp-limite { margin-left: 0; } }
 .hj-firma .nw { white-space: nowrap; }
 

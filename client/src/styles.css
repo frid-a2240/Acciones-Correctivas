@@ -182,20 +182,6 @@ input[type='date'] { min-width: 0; }
 .bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--teal), #3fd0c9); border-radius: 4px; transition: width .4s; }
 .bar.big { height: 7px; margin: 16px 0 0; }
 
-/* ---------- login ---------- */
-.login { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; background: #fff; }
-.login-side { position: relative; overflow: hidden; background: var(--navy); color: #fff; padding: 64px 56px; display: flex; flex-direction: column; justify-content: center; }
-.login-side h1 { color: #fff; font-size: 32px; max-width: 480px; margin: 22px 0 12px; }
-.login-side p { opacity: .8; max-width: 420px; font-size: 16px; }
-.login-mark { width: 74px; height: 74px; object-fit: cover; object-position: left center; background: #fff; border-radius: 50%; padding: 3px; position: relative; z-index: 1; }
-.login-side h1, .login-side p { position: relative; z-index: 1; }
-.login-waves { position: absolute; left: -10%; right: -10%; bottom: -40px; height: 220px; background:
-  radial-gradient(120% 60px at 50% 0, transparent 58%, var(--teal) 60%) 0 0 / 100% 100%; opacity: .9; }
-.login-waves::before { content: ''; position: absolute; inset: 70px 0 0; background: radial-gradient(120% 60px at 50% 0, transparent 58%, #fff 60%); opacity: .12; }
-.login-card { align-self: center; justify-self: center; width: min(400px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 16px; padding: 24px 0; }
-.login-logo { width: 220px; margin-bottom: 10px; }
-.login-card h2 { font-size: 22px; }
-
 /* ---------- dashboard ---------- */
 .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 14px; }
 .kpi { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); transition: transform .1s, border-color .15s, box-shadow .15s; }
@@ -472,9 +458,6 @@ table.simple tr.inactive td { opacity: .55; }
   .atable-row .icon-btn.del { position: absolute; top: 8px; right: 6px; }
   .cell-label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 3px; text-transform: uppercase; }
   .sixm-item { grid-template-columns: 1fr; gap: 3px; }
-  .login { grid-template-columns: 1fr; }
-  .login-side { padding: 34px 24px 90px; }
-  .login-side h1 { font-size: 23px; }
   .r-sheet { padding: 18px 16px; }
   .r-head { flex-direction: column; align-items: flex-start; gap: 10px; }
   .r-head img { width: 140px; }

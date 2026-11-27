@@ -74,6 +74,7 @@ async function auth(req, res, next) {
   req.token = token;
   next();
 }
+
 const roles = (...rs) => (req, res, next) => (rs.includes(req.user.rol) ? next() : fail(res, 403, 'No tienes permiso para esta acción.'));
 async function withCapa(req, res, next) {
   const doc = await getCapa(req.params.id);
