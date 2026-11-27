@@ -383,7 +383,6 @@ textarea.auto-grow { field-sizing: content; min-height: 64px; }
 .verif-motivo { margin: 0 0 8px; padding: 7px 10px; border-radius: 8px; font-size: 13px; background: var(--bad-l); color: var(--bad); overflow-wrap: anywhere; }
 .verif-motivo.previo { background: var(--navy-l); color: var(--text); }
 .step-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.desc-det { display: flex; margin-top: 6px; }
 .hj-firma-digital { font-family: 'Times New Roman', Times, serif; font-style: normal; font-size: 17px; color: var(--navy); padding-bottom: 5px; line-height: 1.15; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .vp-limite { margin-left: 0; } }
 .hj-firma .nw { white-space: nowrap; }
@@ -437,3 +436,24 @@ textarea.auto-grow { field-sizing: content; min-height: 64px; }
   .pq2 textarea { grid-column: 1 / -1; }
 }
 .d4-sep { height: 18px; }
+
+/* ===== Usuarios: monitoreo ===== */
+.us-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.us-kpi { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; text-align: left; font: inherit; color: var(--navy); }
+.us-kpi strong { font-size: 22px; line-height: 1.1; }
+.us-kpi span { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.us-kpi:hover { border-color: var(--teal); }
+.us-kpi.on { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(0, 175, 170, .16); }
+.us-kpi.us-nunca strong { color: var(--warn); }
+.us-kpi.us-pendiente strong { color: #b4470b; }
+.us-kpi.us-activo strong { color: var(--ok); }
+.us-kpi.us-inactivo strong { color: var(--muted); }
+.us-user { font-size: 12.5px; background: var(--navy-l); color: var(--navy); padding: 2px 7px; border-radius: 6px; }
+.us-tabla td.small { font-size: 12.5px; }
+.us-acciones { display: flex; gap: 2px; justify-content: flex-end; }
+.pill.us-st-activo { background: var(--ok-l); color: var(--ok); }
+.pill.us-st-nunca { background: var(--warn-l); color: var(--warn); }
+.pill.us-st-pendiente { background: #fde7d6; color: #b4470b; }
+.pill.us-st-inactivo { background: #eef1f5; color: var(--muted); }
+.us-mas { padding: 10px 14px; margin: 0; }
+@media (max-width: 900px) { .us-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

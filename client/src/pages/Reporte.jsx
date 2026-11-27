@@ -95,7 +95,8 @@ function Pasos({ doc, flow, today }) {
       case 'porques': return <Porques data={d} siVacio={vacio} />;
       case 'contencion': return <Tabla rows={d.acciones} cols={ACC} legado={legado} />;
       case 'causa': {
-        const problema = problemaD4(doc);
+        // el resumen 5W+2H viene en renglones: en el reporte va en uno solo para que quepa en la hoja
+        const problema = String(problemaD4(doc) || '').split('\n').map((x) => x.trim()).filter(Boolean).join(' · ');
         return (
           <>
             {problema && <p className="hj-p"><b>Problema a analizar:</b> {problema}</p>}

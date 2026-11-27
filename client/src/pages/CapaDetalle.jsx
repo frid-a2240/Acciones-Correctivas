@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, CincoPorques, ContencionStep, EquipoStep, PlanStep, RegistroForm, TratamientoStep, VerificacionPaso, VerificacionStep, W5H2Fields,
 } from '../components/steps.jsx';
 import {
-  FLOWS, capaEstado, diffDays, esPropia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, puedeEditar,
+  FLOWS, capaEstado, diffDays, esResponsable, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, puedeEditar,
   stepInfo, verifInfo, verificable,
 } from '../../../shared/flows.js';
 
@@ -133,9 +133,16 @@ export default function CapaDetalle() {
   const diasCierre = diffDays(today, doc.header.fechaCierre);
   const irA = (key) => { setSp({ paso: key }, { replace: true }); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
+  // Las fechas límite las calcula el servidor (ej. F5 se recorre a la fecha de la acción más tardía): se toman de su respuesta
+  const tomarFechas = (srv) => setDoc((d) => ({
+    ...d,
+    header: { ...d.header, fechaCierre: srv.header.fechaCierre, fechaCierreManual: srv.header.fechaCierreManual },
+    steps: Object.fromEntries(Object.entries(d.steps).map(([k, s]) => [k, { ...s, fechaCompromiso: srv.steps[k].fechaCompromiso, fechaContestacion: srv.steps[k].fechaContestacion }])),
+  }));
+
   const setStepData = (key, data) => {
     setDoc((d) => ({ ...d, steps: { ...d.steps, [key]: { ...d.steps[key], data } } }));
-    schedule(`s:${key}`, () => api(`/capas/${id}/steps/${key}`, { method: 'PATCH', body: { data } }));
+    schedule(`s:${key}`, async () => tomarFechas(await api(`/capas/${id}/steps/${key}`, { method: 'PATCH', body: { data } })));
   };
 
   const setHeader = (patch) => {
@@ -144,12 +151,7 @@ export default function CapaDetalle() {
     schedule('header', async () => {
       const body = hdrPatch.current;
       hdrPatch.current = {};
-      const srv = await api(`/capas/${id}/header`, { method: 'PATCH', body });
-      setDoc((d) => ({
-        ...d,
-        header: { ...d.header, fechaCierre: srv.header.fechaCierre, fechaCierreManual: srv.header.fechaCierreManual },
-        steps: Object.fromEntries(Object.entries(d.steps).map(([k, s]) => [k, { ...s, fechaCompromiso: srv.steps[k].fechaCompromiso, fechaContestacion: srv.steps[k].fechaContestacion }])),
-      }));
+      tomarFechas(await api(`/capas/${id}/header`, { method: 'PATCH', body }));
     });
   };
 
@@ -232,7 +234,8 @@ export default function CapaDetalle() {
   const decide = def.kind === 'verificacion' || def.kind === 'aprobacion';
   // Verificador y aprobadores solo consultan las CAPAs de otras personas
   const editable = puedeEditar(user, doc, def);
-  const ajena = (user.rol === 'verificador' || user.rol === 'aprobador_final') && !esPropia(user, doc);
+  // Las fases solo las llena el responsable: para los demás (salvo el administrador) es de consulta
+  const ajena = user.rol !== 'admin' && !esResponsable(user, doc);
 
   return (
     <div className="page capa">
@@ -317,10 +320,12 @@ export default function CapaDetalle() {
           <div>
             <strong>Modo consulta: puedes ver el avance de esta {flow.label}, pero no editarla.</strong>
             <span>
-              {user.rol === 'verificador'
+              {user.rol === 'participante'
+                ? `Las fases las llena el responsable: ${doc.header.responsable || 'sin asignar'}.`
+                : user.rol === 'verificador'
                 ? (flow.verifKey
                   ? `Lo único que llenas aquí es el paso ${flow.steps.find((x) => x.key === flow.verifKey).short} · Verificación.`
-                  : 'Lo único que llenas aquí es la verificación de cada paso completado (F1-F2 a F5) y su evidencia.')
+                  : 'Lo único que llenas aquí es la verificación de cada paso completado (F1-F2 a F5) y, en F5, su evidencia.')
                 : `Lo único que haces aquí es aprobar o rechazar en el paso ${flow.steps.find((s) => s.key === flow.aprobKey).short}.`}
             </span>
           </div>
@@ -366,7 +371,7 @@ export default function CapaDetalle() {
           </div>
 
           <div className="dates-row">
-            <div className="dates-fixed" title={def.offset ? `Automática: emisión + ${def.offset} días. No se puede modificar.` : 'Es la fecha de emisión'}>
+            <div className="dates-fixed" title={def.key === flow.planKey && !flow.verifKey ? `Automática: emisión + ${def.offset} días, o la fecha de la acción más tardía si es posterior. No se puede modificar.` : def.kind === 'aprobacion' && !flow.verifKey ? `Automática: ${def.dias} días después de que se verifica todo (estimada mientras tanto). No se puede modificar.` : def.offset ? `Automática: emisión + ${def.offset} días. No se puede modificar.` : 'Es la fecha de emisión'}>
               <span>Fecha límite</span>
               <strong><Lock size={13} className="dates-lock" /> {fmtFecha(st.fechaCompromiso)}</strong>
             </div>

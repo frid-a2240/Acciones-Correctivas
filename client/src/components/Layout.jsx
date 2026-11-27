@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Bell, ChartColumn, ChevronDown, KeyRound, LayoutGrid, LogOut, Plus, Users } from 'lucide-react';
 import { api, setToken, ruta } from '../api.js';
 import { useApp } from '../ctx.js';
-import { ROLES, fmtFechaHora } from '../../../shared/flows.js';
+import { ROLES, fmtFechaHora, puedeCrear, veIndicadores } from '../../../shared/flows.js';
 import { Modal } from './ui.jsx';
 
 function useClickOutside(ref, fn) {
@@ -129,8 +129,8 @@ export default function Layout({ children }) {
         </Link>
         <nav className="topnav">
           <NavLink to="/" end><LayoutGrid size={17} /><span>Matriz</span></NavLink>
-          <NavLink to="/indicadores"><ChartColumn size={17} /><span>Indicadores</span></NavLink>
-          <NavLink to="/nueva"><Plus size={17} /><span>Nueva</span></NavLink>
+          {veIndicadores(user) && <NavLink to="/indicadores"><ChartColumn size={17} /><span>Indicadores</span></NavLink>}
+          {puedeCrear(user) && <NavLink to="/nueva"><Plus size={17} /><span>Nueva</span></NavLink>}
           {user.rol === 'admin' && <NavLink to="/usuarios"><Users size={17} /><span>Usuarios</span></NavLink>}
         </nav>
         <div className="top-right">
@@ -141,7 +141,7 @@ export default function Layout({ children }) {
       <main className="main">{children}</main>
       <datalist id="dl-usuarios">
         {users.filter((u) => u.activo).map((u) => (
-          <option key={u.id} value={u.nombre}>{[u.puesto, u.departamento].filter(Boolean).join(' · ')}</option>
+          <option key={u.id} value={u.nombre}>{[u.numeroEmpleado, u.puesto, u.departamento].filter(Boolean).join(' · ')}</option>
         ))}
       </datalist>
     </div>

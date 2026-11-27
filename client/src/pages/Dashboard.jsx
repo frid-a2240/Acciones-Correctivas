@@ -7,7 +7,7 @@ import { api, store } from '../api.js';
 import { useApp, puedeAprobar, puedeVerificar } from '../ctx.js';
 import { DateInput, EstadoPill, Segmented, StatusChip } from '../components/ui.jsx';
 import {
-  FLOWS, capaEstado, fmtFecha, hoy, normalizar, porVerificar, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado,
+  FLOWS, capaEstado, fmtFecha, hoy, normalizar, porVerificar, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, puedeCrear, veIndicadores,
 } from '../../../shared/flows.js';
 
 const iniciales = (n) => String(n || '?').split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -83,7 +83,7 @@ function Matriz({ tipo, rows, today }) {
               {flow.steps.map((s) => (
                 <th key={s.key} className="mx-th">
                   {s.short}
-                  <small>{s.offset ? `+${s.offset}d` : 'día 0'}</small>
+                  <small>{s.dias ? `${s.dias} días` : s.offset ? `día ${s.offset}` : 'día 0'}</small>
                 </th>
               ))}
               <th>Estatus</th>
@@ -131,7 +131,7 @@ export default function Dashboard() {
     ...c, _estado: capaEstado(c, today), _txt: textoBusqueda(c), _prog: progreso(c),
   })), [capas, today]);
 
-  const mio = (c) => normalizar(c.header.responsableCorreo) === normalizar(user.email) || normalizar(c.header.responsable) === normalizar(user.nombre);
+  const mio = (c) => esResponsable(user, c) || (!c.header.responsableUsuario && normalizar(c.header.responsable) === normalizar(user.nombre));
   const kpis = {
     abiertas: todas.filter((c) => !c.cerrada).length,
     vencidas: todas.filter((c) => c._estado.vencida).length,
@@ -208,8 +208,8 @@ export default function Dashboard() {
                 : 'Todo en orden. Aquí tienes el seguimiento de las acciones correctivas y preventivas.'}
             </p>
             <div className="hero-btns">
-              <Link to="/nueva" className="btn primary"><Plus size={18} /> Nueva CAPA</Link>
-              <Link to="/indicadores" className="btn on-dark"><ChartColumn size={17} /> Ver indicadores</Link>
+              {puedeCrear(user) && <Link to="/nueva" className="btn primary"><Plus size={18} /> Nueva CAPA</Link>}
+              {veIndicadores(user) && <Link to="/indicadores" className="btn on-dark"><ChartColumn size={17} /> Ver indicadores</Link>}
             </div>
           </div>
         </div>
@@ -258,7 +258,7 @@ export default function Dashboard() {
           <Inbox size={34} />
           <p>{capas.length ? 'Ninguna CAPA coincide con los filtros.' : 'Todavía no hay CAPAs registradas.'}</p>
           {capas.length ? <button className="btn ghost" onClick={() => setF({ ...FILTRO_INICIAL, estado: 'todas' })}>Ver todas</button>
-            : <Link to="/nueva" className="btn primary"><Plus size={17} /> Registrar la primera</Link>}
+            : puedeCrear(user) ? <Link to="/nueva" className="btn primary"><Plus size={17} /> Registrar la primera</Link> : null}
         </div>
       )}
       {(f.tipo === 'todas' || f.tipo === 'CAPA') && <Matriz tipo="CAPA" rows={filtradas.filter((c) => c.tipo === 'CAPA')} today={today} />}

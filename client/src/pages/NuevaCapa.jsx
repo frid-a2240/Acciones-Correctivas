@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check } from 'lucide-react';
 import { api } from '../api.js';
 import { useApp } from '../ctx.js';
 import { RegistroForm } from '../components/steps.jsx';
-import { FLOWS, clasificacionesDe, hoy } from '../../../shared/flows.js';
+import { FLOWS, clasificacionesDe, hoy, puedeCrear } from '../../../shared/flows.js';
 
 export default function NuevaCapa() {
   const { user, notify } = useApp();
@@ -14,13 +14,15 @@ export default function NuevaCapa() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [h, setH] = useState({
-    fuente: 'Interna', clasificacion: '', descripcion: '', responsable: '', responsableCorreo: '', departamento: '', puesto: '',
+    fuente: 'Interna', clasificacion: '', descripcion: '', responsable: '', responsableUsuario: '', responsableCorreo: '', departamento: '', puesto: '',
     emisor: user.nombre, referencia: '', fechaEmision: hoy(), evidencias: [],
   });
 
+  const permitido = puedeCrear(user);
   useEffect(() => {
+    if (!permitido) return;
     api(`/folio?tipo=${tipo}&fecha=${h.fechaEmision || hoy()}`).then((r) => setFolio(r.folio)).catch(() => {});
-  }, [tipo, h.fechaEmision]);
+  }, [tipo, h.fechaEmision, permitido]);
 
   const set = (patch) => setH((prev) => ({ ...prev, ...patch }));
   const cambiarTipo = (t) => {
@@ -32,6 +34,7 @@ export default function NuevaCapa() {
   const crear = async () => {
     if (!h.descripcion.trim()) { setError('Describe la no conformidad para continuar.'); return; }
     if (!h.clasificacion) { setError('Elige la clasificación.'); return; }
+    if (!h.responsableUsuario) { setError('Elige al responsable de la lista (escribe su nombre o número de control).'); return; }
     setBusy(true);
     setError('');
     try {
@@ -40,6 +43,9 @@ export default function NuevaCapa() {
       nav(`/capa/${doc.id}`, { replace: true });
     } catch (e) { setError(e.message); setBusy(false); }
   };
+
+  // Solo el verificador y los aprobadores finales emiten CAPAs y 5W+2H
+  if (!permitido) return <Navigate to="/" replace />;
 
   return (
     <div className="page narrow">

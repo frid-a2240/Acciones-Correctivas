@@ -11,8 +11,8 @@ import {
 } from './db.js';
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
-  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar,
-  clasificacionesDe, VERIF_OPCIONES, VERIF_DIAS, addDays, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, porVerificar, todoVerificado, decisionVerificacion,
+  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS,
+  clasificacionesDe, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +23,8 @@ const BASE = (process.env.BASE_PATH || '').replace(/\/+$/, '');
 const RECORDATORIO_CADA = Number(process.env.RECORDATORIO_CADA_DIAS || 1);
 
 const app = express();
+// En el servidor IIS reenvía las peticiones desde la misma máquina: así req.ip es la IP real del usuario
+app.set('trust proxy', 'loopback');
 // IIS manda la dirección completa (/Acciones-Correctivas/api/…): se quita el prefijo para que las rutas sean las mismas en todos lados
 if (BASE) {
   app.use((req, res, next) => {
@@ -37,13 +39,25 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use(express.json({ limit: '5mb' }));
 
 // ---------- utilidades ----------
+const DEFAULT_PASS = process.env.DEFAULT_PASSWORD || 'isp2026';
+const correoValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
+/** Lo que le falta al usuario en su primer ingreso: cambiar la contraseña inicial y/o registrar su correo (null si nada) */
+const pendienteDe = (u) => (u.primera_vez || !u.email ? { password: !!u.primera_vez, correo: !u.email } : null);
 const pub = (u) => u && {
-  id: u.id, nombre: u.nombre, email: u.email, departamento: u.departamento || '', puesto: u.puesto || '', rol: u.rol, activo: !!u.activo, firma: u.firma || null,
+  id: u.id, nombre: u.nombre, usuario: u.usuario || null, numeroEmpleado: u.numero_empleado || null, email: u.email || '',
+  departamento: u.departamento || '', puesto: u.puesto || '', rol: u.rol, activo: !!u.activo, firma: u.firma || null, pendiente: pendienteDe(u),
 };
+/** Para el administrador: además, el último acceso */
+const pubAdmin = (u) => u && { ...pub(u), ultimoAcceso: u.ultimo_acceso || null };
 const fail = (res, code, error) => res.status(code).json({ error });
 const linkCapa = (doc) => `${APP_URL}/capa/${doc.id}`;
 const correosRol = async (...roles) => (await q('SELECT email FROM users WHERE activo AND rol = ANY($1)', [roles])).map((r) => r.email);
 const userByEmail = (email) => one('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [String(email || '').trim()]);
+/** Usuario por lo que escribe en «Usuario»: su usuario / número de control, o su correo */
+const userByLogin = (ident) => {
+  const v = String(ident || '').trim();
+  return v ? one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) OR LOWER(email) = LOWER($1) ORDER BY (LOWER(usuario) = LOWER($1)) DESC NULLS LAST LIMIT 1', [v]) : undefined;
+};
 
 function log(doc, user, accion, comentario) {
   doc.historial = doc.historial || [];
@@ -72,13 +86,17 @@ async function auth(req, res, next) {
   if (!u) return fail(res, 401, 'Tu sesión expiró, vuelve a entrar.');
   req.user = pub(u);
   req.token = token;
+  // Mientras no cambie la contraseña inicial y registre su correo, no puede usar nada más del sistema
+  if (req.user.pendiente && !LIBRES_PENDIENTE.has(req.path)) return fail(res, 403, 'Primero completa tu registro: cambia tu contraseña y registra tu correo.');
   next();
 }
+const LIBRES_PENDIENTE = new Set(['/api/me', '/api/me/primer-ingreso', '/api/logout']);
 
 const roles = (...rs) => (req, res, next) => (rs.includes(req.user.rol) ? next() : fail(res, 403, 'No tienes permiso para esta acción.'));
 async function withCapa(req, res, next) {
   const doc = await getCapa(req.params.id);
   if (!doc) return fail(res, 404, 'No se encontró la CAPA.');
+  if (!puedeVer(req.user, doc)) return fail(res, 403, 'Esta CAPA no está a tu cargo.');
   req.doc = doc;
   next();
 }
@@ -127,14 +145,89 @@ function validaHeader(tipo, b) {
   return null;
 }
 
-// ---------- sesión ----------
-app.post('/api/login', async (req, res) => {
-  const { email, password } = req.body || {};
-  const u = await userByEmail(email);
-  if (!u || !u.activo || !checkPass(password || '', u.pass)) return fail(res, 400, 'Correo o contraseña incorrectos.');
+// ---------- límite de intentos (contra fuerza bruta) ----------
+// Se cuenta por IP y por cuenta: los intentos de una persona no bloquean a las demás.
+const intentos = new Map();
+function limitar(nombre, max, minutos) {
+  return (req, res, next) => {
+    const cuenta = String(req.body?.usuario || req.body?.email || '').trim().toLowerCase();
+    const clave = `${nombre}|${req.ip}|${cuenta}`;
+    const ahora = Date.now();
+    const lista = (intentos.get(clave) || []).filter((t) => ahora - t < minutos * 60_000);
+    if (lista.length >= max) return fail(res, 429, 'Demasiados intentos. Espera unos minutos y vuelve a intentar.');
+    lista.push(ahora);
+    intentos.set(clave, lista);
+    next();
+  };
+}
+setInterval(() => {
+  const limite = Date.now() - 60 * 60_000;
+  for (const [k, l] of intentos) if (!l.some((t) => t > limite)) intentos.delete(k);
+}, 30 * 60_000).unref();
+
+const PASS_MIN = 8;
+const nuevaSesion = async (u) => {
   const token = crypto.randomBytes(24).toString('hex');
   await q('INSERT INTO sessions (token, user_id) VALUES ($1, $2)', [token, u.id]);
-  res.json({ token, user: pub(u) });
+  return token;
+};
+
+// ---------- sesión ----------
+app.post('/api/login', limitar('login', 10, 15), async (req, res) => {
+  const { usuario, email, password } = req.body || {};
+  const u = await userByLogin(usuario ?? email);
+  if (!u || !u.activo || !checkPass(password || '', u.pass)) return fail(res, 400, 'Usuario o contraseña incorrectos.');
+  await q('UPDATE users SET ultimo_acceso = NOW() WHERE id = $1', [u.id]);
+  res.json({ token: await nuevaSesion(u), user: pub(u) });
+});
+
+// ---------- ¿Olvidaste tu contraseña? Código de 6 dígitos por correo ----------
+const CODIGO_MIN = 15; // vigencia del código
+const CODIGO_INTENTOS = 5; // intentos fallidos antes de anular el código
+const cajaCodigo = (codigo) => `<div style="margin:14px 0;padding:16px;text-align:center;background:#f4f6f9;border-radius:10px;font-size:30px;font-weight:700;letter-spacing:8px;color:#24334a">${esc(codigo)}</div>
+  <p style="margin:0;color:#6b778a;font-size:13px">Vence en ${CODIGO_MIN} minutos. Si tú no lo pediste, ignora este correo: tu contraseña no cambia.</p>`;
+
+app.post('/api/recuperar/solicitar', limitar('recuperar', 5, 15), async (req, res) => {
+  const ident = String(req.body?.usuario ?? req.body?.email ?? '').trim();
+  if (!ident) return fail(res, 400, 'Escribe tu usuario (número de control) o tu correo.');
+  if (!smtpActivo()) return fail(res, 503, 'El envío de correos no está configurado. Pide al administrador que te restablezca la contraseña.');
+  const u = await userByLogin(ident);
+  if (u?.activo && u.email) {
+    const codigo = String(crypto.randomInt(100000, 1000000));
+    await q('UPDATE users SET reset_hash = $1, reset_expira = NOW() + make_interval(mins => $2), reset_intentos = 0 WHERE id = $3', [hashPass(codigo), CODIGO_MIN, u.id]);
+    const correo = (c) => plantilla({ titulo: 'Código para recuperar tu contraseña', mensaje: `Hola ${esc(u.nombre)}, este es tu código para crear una contraseña nueva:`, extra: cajaCodigo(c) });
+    // en «Correos enviados» el código no queda visible
+    enviarCorreo({ to: [u.email], subject: 'Código para recuperar tu contraseña · CAPA ISP', html: correo(codigo), htmlBitacora: correo('••••••') });
+  }
+  // La misma respuesta exista o no la cuenta: así no se puede averiguar qué usuarios están registrados
+  res.json({ ok: true });
+});
+
+app.post('/api/recuperar/confirmar', limitar('confirmar', 10, 15), async (req, res) => {
+  const { usuario, email, codigo, nueva } = req.body || {};
+  const cod = String(codigo || '').trim();
+  if (!/^\d{6}$/.test(cod)) return fail(res, 400, 'Escribe el código de 6 dígitos que te llegó por correo.');
+  if (String(nueva || '').length < PASS_MIN) return fail(res, 400, `La nueva contraseña debe tener al menos ${PASS_MIN} caracteres.`);
+  const u = await userByLogin(usuario ?? email);
+  if (!u?.activo || !u.reset_hash || !u.reset_expira || new Date(u.reset_expira) < new Date()) {
+    return fail(res, 400, 'El código ya no es válido. Solicita uno nuevo.');
+  }
+  if (!checkPass(cod, u.reset_hash)) {
+    const r = await one('UPDATE users SET reset_intentos = reset_intentos + 1 WHERE id = $1 RETURNING reset_intentos', [u.id]);
+    if (r.reset_intentos >= CODIGO_INTENTOS) {
+      await q('UPDATE users SET reset_hash = NULL, reset_expira = NULL WHERE id = $1', [u.id]);
+      return fail(res, 400, 'Demasiados intentos con ese código. Solicita uno nuevo.');
+    }
+    return fail(res, 400, 'Código incorrecto.');
+  }
+  await q('UPDATE users SET pass = $1, reset_hash = NULL, reset_expira = NULL, reset_intentos = 0, primera_vez = FALSE, ultimo_acceso = NOW() WHERE id = $2', [hashPass(nueva), u.id]);
+  await q('DELETE FROM sessions WHERE user_id = $1', [u.id]); // se cierran las sesiones abiertas en otros equipos
+  enviarCorreo({
+    to: [u.email],
+    subject: 'Tu contraseña se cambió · CAPA ISP',
+    html: plantilla({ titulo: 'Tu contraseña se cambió', mensaje: `Hola ${esc(u.nombre)}, la contraseña de tu cuenta del Sistema de Acciones Correctivas se cambió con un código enviado a tu correo. Si no fuiste tú, avisa de inmediato al administrador.`, url: APP_URL, boton: 'Abrir sistema' }),
+  });
+  res.json({ token: await nuevaSesion(u), user: pub({ ...u, primera_vez: false }) });
 });
 app.post('/api/logout', auth, async (req, res) => {
   await q('DELETE FROM sessions WHERE token = $1', [req.token]);
@@ -145,40 +238,114 @@ app.put('/api/me/password', auth, async (req, res) => {
   const { actual, nueva } = req.body || {};
   const u = await one('SELECT * FROM users WHERE id = $1', [req.user.id]);
   if (!checkPass(actual || '', u.pass)) return fail(res, 400, 'La contraseña actual no es correcta.');
-  if (String(nueva || '').length < 6) return fail(res, 400, 'La nueva contraseña debe tener al menos 6 caracteres.');
+  if (String(nueva || '').length < PASS_MIN) return fail(res, 400, `La nueva contraseña debe tener al menos ${PASS_MIN} caracteres.`);
+  if (nueva === DEFAULT_PASS) return fail(res, 400, 'Elige una contraseña diferente a la contraseña inicial.');
   await q('UPDATE users SET pass = $1 WHERE id = $2', [hashPass(nueva), u.id]);
   res.json({ ok: true });
 });
 
+/** Primer ingreso: obligatorio cambiar la contraseña inicial y registrar el correo (ahí le llegan los avisos) */
+app.post('/api/me/primer-ingreso', auth, async (req, res) => {
+  const u = await one('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  const falta = pendienteDe(u);
+  if (!falta) return res.json(pub(u));
+  const b = req.body || {};
+  let email = null;
+  let pass = null;
+  if (falta.correo) {
+    email = String(b.email || '').trim().toLowerCase();
+    if (!correoValido(email)) return fail(res, 400, 'Escribe un correo válido: ahí te llegarán los avisos del sistema.');
+    if (await one('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [email, u.id])) return fail(res, 400, 'Ese correo ya lo registró otra persona.');
+  }
+  if (falta.password) {
+    const nueva = String(b.nueva || '');
+    if (nueva.length < PASS_MIN) return fail(res, 400, `La nueva contraseña debe tener al menos ${PASS_MIN} caracteres.`);
+    if (nueva === DEFAULT_PASS || checkPass(nueva, u.pass)) return fail(res, 400, 'Elige una contraseña diferente a la contraseña inicial.');
+    pass = hashPass(nueva);
+  }
+  const upd = await one('UPDATE users SET email = COALESCE($1, email), pass = COALESCE($2, pass), primera_vez = FALSE WHERE id = $3 RETURNING *', [email, pass, u.id]);
+  if (email) {
+    // CAPAs abiertas donde ya era responsable pero aún no tenía correo: desde ahora le llegan los avisos
+    for (const doc of await allCapas()) {
+      const suya = upd.usuario ? doc.header.responsableUsuario === upd.usuario : doc.header.responsable === upd.nombre;
+      if (doc.cerrada || doc.header.responsableCorreo || !suya) continue;
+      doc.header.responsableCorreo = email;
+      await saveCapa(doc);
+    }
+    enviarCorreo({
+      to: [email],
+      subject: 'Bienvenido al Sistema de Acciones Correctivas · ISP',
+      html: plantilla({ titulo: `Bienvenido, ${upd.nombre}`, mensaje: 'Tu correo quedó registrado. Aquí te llegarán los avisos del Sistema de Acciones Correctivas y, si algún día olvidas tu contraseña, el código para recuperarla.', url: APP_URL, boton: 'Abrir sistema' }),
+    });
+  }
+  res.json(pub(upd));
+});
+
 // ---------- usuarios ----------
 app.get('/api/users', auth, async (req, res) => res.json((await q('SELECT * FROM users ORDER BY nombre')).map(pub)));
+/** Monitoreo (administrador): incluye último acceso y quién no ha completado su primer ingreso */
+app.get('/api/admin/usuarios', auth, roles('admin'), async (req, res) => res.json((await q('SELECT * FROM users ORDER BY nombre')).map(pubAdmin)));
+
+const USUARIO_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/i;
+/** Valida usuario y correo (únicos). Regresa el texto del error o null. */
+async function validaUsuario({ usuario, email }, id = 0) {
+  if (!USUARIO_RE.test(usuario)) return 'El usuario debe tener de 3 a 40 letras, números, puntos o guiones (ej. 204563 o n.valdez).';
+  if (await one('SELECT id FROM users WHERE LOWER(usuario) = LOWER($1) AND id <> $2', [usuario, id])) return 'Ya existe otra persona con ese usuario.';
+  if (email && !correoValido(email)) return 'El correo no es válido.';
+  if (email && await one('SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2', [email, id])) return 'Ya existe otra persona con ese correo.';
+  return null;
+}
+
 app.post('/api/users', auth, roles('admin'), async (req, res) => {
-  const { nombre, email, departamento = '', puesto = '', rol = 'participante', password } = req.body || {};
-  if (!nombre?.trim() || !email?.trim()) return fail(res, 400, 'Nombre y correo son obligatorios.');
+  const b = req.body || {};
+  const nombre = String(b.nombre || '').trim();
+  const usuario = String(b.usuario || '').trim();
+  const email = String(b.email || '').trim().toLowerCase() || null;
+  const rol = b.rol || 'participante';
+  if (!nombre || !usuario) return fail(res, 400, 'Nombre y usuario son obligatorios.');
   if (!ROLES[rol]) return fail(res, 400, 'Rol no válido.');
-  if (await userByEmail(email)) return fail(res, 400, 'Ya existe un usuario con ese correo.');
+  const err = await validaUsuario({ usuario, email });
+  if (err) return fail(res, 400, err);
+  // Siempre entra con contraseña temporal: en su primer ingreso la cambia y registra su correo
   const u = await one(
-    'INSERT INTO users (nombre, email, departamento, puesto, rol, pass) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
-    [nombre.trim(), email.trim(), departamento, puesto, rol, hashPass(password || process.env.DEFAULT_PASSWORD || 'isp2026')],
+    'INSERT INTO users (nombre, usuario, numero_empleado, email, departamento, puesto, rol, pass, primera_vez) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE) RETURNING *',
+    [nombre, usuario, String(b.numeroEmpleado || '').trim() || null, email, String(b.departamento || '').trim(), String(b.puesto || '').trim(), rol, hashPass(b.password || DEFAULT_PASS)],
   );
-  res.json(pub(u));
+  res.json(pubAdmin(u));
 });
+
 app.put('/api/users/:id', auth, roles('admin'), async (req, res) => {
   const u = await one('SELECT * FROM users WHERE id = $1', [Number(req.params.id) || 0]);
   if (!u) return fail(res, 404, 'Usuario no encontrado.');
   const b = req.body || {};
   if (b.rol && !ROLES[b.rol]) return fail(res, 400, 'Rol no válido.');
-  if (b.email && b.email.trim().toLowerCase() !== u.email.toLowerCase() && await userByEmail(b.email)) {
-    return fail(res, 400, 'Ya existe un usuario con ese correo.');
+  const usuario = b.usuario !== undefined ? String(b.usuario).trim() : (u.usuario || '');
+  const email = b.email !== undefined ? (String(b.email).trim().toLowerCase() || null) : u.email;
+  if (usuario || u.usuario) {
+    const err = await validaUsuario({ usuario, email }, u.id);
+    if (err) return fail(res, 400, err);
   }
   const activo = b.activo === undefined ? u.activo : !!b.activo;
+  const rol = b.rol || u.rol;
+  // El administrador no se puede quitar a sí mismo el acceso (para no quedarse fuera)
+  if (u.id === req.user.id && (!activo || rol !== 'admin')) return fail(res, 400, 'No puedes desactivarte ni quitarte el rol de administrador.');
   const upd = await one(
-    'UPDATE users SET nombre = $1, email = $2, departamento = $3, puesto = $4, rol = $5, activo = $6 WHERE id = $7 RETURNING *',
-    [b.nombre?.trim() || u.nombre, b.email?.trim() || u.email, b.departamento ?? u.departamento, b.puesto ?? u.puesto, b.rol || u.rol, activo, u.id],
+    'UPDATE users SET nombre = $1, usuario = $2, numero_empleado = $3, email = $4, departamento = $5, puesto = $6, rol = $7, activo = $8 WHERE id = $9 RETURNING *',
+    [String(b.nombre ?? u.nombre).trim() || u.nombre, usuario || null, b.numeroEmpleado !== undefined ? (String(b.numeroEmpleado).trim() || null) : u.numero_empleado,
+      email, b.departamento ?? u.departamento, b.puesto ?? u.puesto, rol, activo, u.id],
   );
-  if (b.password) await q('UPDATE users SET pass = $1 WHERE id = $2', [hashPass(b.password), u.id]);
   if (!activo) await q('DELETE FROM sessions WHERE user_id = $1', [u.id]);
-  res.json(pub(upd));
+  res.json(pubAdmin(upd));
+});
+
+/** Restablecer contraseña (administrador): vuelve a la contraseña inicial y al entrar la debe cambiar */
+app.post('/api/users/:id/restablecer', auth, roles('admin'), async (req, res) => {
+  const u = await one('SELECT * FROM users WHERE id = $1', [Number(req.params.id) || 0]);
+  if (!u) return fail(res, 404, 'Usuario no encontrado.');
+  if (u.id === req.user.id) return fail(res, 400, 'Tu propia contraseña cámbiala desde tu menú (Cambiar contraseña).');
+  const upd = await one('UPDATE users SET pass = $1, primera_vez = TRUE, reset_hash = NULL, reset_expira = NULL, reset_intentos = 0 WHERE id = $2 RETURNING *', [hashPass(DEFAULT_PASS), u.id]);
+  await q('DELETE FROM sessions WHERE user_id = $1', [u.id]); // se cierran sus sesiones abiertas
+  res.json(pubAdmin(upd));
 });
 
 // ---------- archivos ----------
@@ -220,16 +387,27 @@ app.delete('/api/users/:id/firma', auth, roles('admin'), async (req, res) => {
 });
 
 // ---------- CAPAs ----------
-app.get('/api/capas', auth, async (req, res) => res.json(await allCapas()));
+// Cada participante recibe solo las suyas; los demás roles, todas
+app.get('/api/capas', auth, async (req, res) => res.json((await allCapas()).filter((d) => puedeVer(req.user, d))));
 app.get('/api/folio', auth, async (req, res) => res.json({ folio: await nextFolio(req.query.tipo, req.query.fecha || hoy()) }));
 app.get('/api/capas/:id', auth, withCapa, (req, res) => res.json(req.doc));
 
-app.post('/api/capas', auth, async (req, res) => {
-  const { tipo, header = {} } = req.body || {};
+/** Datos del responsable desde su cuenta (nombre completo, correo registrado, departamento y puesto) */
+async function datosResponsable(usuario) {
+  const u = usuario && await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) AND activo', [String(usuario).trim()]);
+  return u && { responsable: u.nombre, responsableUsuario: u.usuario, responsableCorreo: u.email || '', departamento: u.departamento || '', puesto: u.puesto || '' };
+}
+
+// Solo el verificador y los aprobadores finales emiten CAPAs y 5W+2H; a los demás les llegan ya generadas
+app.post('/api/capas', auth, roles(...CREAN_CAPAS), async (req, res) => {
+  const { tipo, header: recibido = {} } = req.body || {};
   if (!FLOWS[tipo]) return fail(res, 400, 'Tipo no válido.');
-  if (!String(header.descripcion || '').trim()) return fail(res, 400, 'Describe la no conformidad.');
-  const invalido = validaHeader(tipo, header);
+  if (!String(recibido.descripcion || '').trim()) return fail(res, 400, 'Describe la no conformidad.');
+  const invalido = validaHeader(tipo, recibido);
   if (invalido) return fail(res, 400, invalido);
+  const resp = await datosResponsable(recibido.responsableUsuario);
+  if (!resp) return fail(res, 400, 'Elige al responsable de la lista de usuarios.');
+  const header = { ...recibido, ...resp };
   const doc = nuevoDoc(tipo, header, req.user.nombre);
   doc.creadoPorEmail = req.user.email;
   doc.folio = await nextFolio(tipo, doc.header.fechaEmision);
@@ -253,12 +431,17 @@ app.patch('/api/capas/:id/header', auth, withCapa, editaRegistro, async (req, re
   const invalido = validaHeader(doc.tipo, b);
   if (invalido) return fail(res, 400, invalido);
   for (const k of HEADER_FIELDS) if (k in b) doc.header[k] = b[k];
+  if ('responsableUsuario' in b) {
+    const resp = await datosResponsable(b.responsableUsuario);
+    if (!resp) return fail(res, 400, 'Elige al responsable de la lista de usuarios.');
+    Object.assign(doc.header, resp);
+  }
   if (!doc.header.fechaEmision) doc.header.fechaEmision = hoy();
   const reg = doc.steps[flowOf(doc).steps[0].key];
   if ('fechaEmision' in b && reg.done) reg.fechaContestacion = doc.header.fechaEmision;
   recalc(doc);
   await saveCapa(doc);
-  if ('responsableCorreo' in b && doc.header.responsableCorreo && doc.header.responsableCorreo !== antes) {
+  if (('responsableCorreo' in b || 'responsableUsuario' in b) && doc.header.responsableCorreo && doc.header.responsableCorreo !== antes) {
     await avisar({ para: [doc.header.responsableCorreo], titulo: `${doc.folio} · Se te asignó como responsable`, mensaje: `${req.user.nombre} te asignó como responsable de la ${doc.folio}.`, doc });
   }
   res.json(doc);
@@ -403,7 +586,9 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/verificacion', auth, roles(
 
 /** Evidencia de la verificación de un paso: la sube el verificador */
 app.patch('/api/capas/:id/steps/:key/evidencia-verificacion', auth, roles('verificador'), withCapa, noCerrada, withStep, puedeVerificarPaso, async (req, res) => {
-  const { st, doc } = req;
+  const { st, doc, def } = req;
+  // Solo el plan de acción (acciones correctivas y preventivas) lleva evidencia de la verificación
+  if (def.key !== flowOf(doc).planKey) return fail(res, 400, 'Este paso solo se marca como verificado, sin evidencia.');
   const lista = req.body?.evidencias;
   if (!Array.isArray(lista)) return fail(res, 400, 'Evidencia no válida.');
   st.evidVerif = lista.filter((f) => f && /^\/uploads\/[\w.-]+$/.test(f.url || ''));
@@ -436,7 +621,7 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
     await avisar({
       para: await correosRol('verificador'),
       titulo: `${doc.folio} · ${def.short} por verificar`,
-      mensaje: `${req.user.nombre} ${corregido ? 'corrigió y volvió a completar' : 'completó'} ${def.short} · ${def.title} de la ${doc.folio}. Tu fecha límite para verificarlo es ${fmtFecha(addDays(st.fechaContestacion, VERIF_DIAS))}.`,
+      mensaje: `${req.user.nombre} ${corregido ? 'corrigió y volvió a completar' : 'completó'} ${def.short} · ${def.title} de la ${doc.folio}. Tu fecha límite para verificarlo es ${fmtFecha(limiteVerificacion(doc, def))}.`,
       doc,
     });
   }

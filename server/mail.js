@@ -16,8 +16,11 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 const valido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
 
-/** Envía (o registra, si no hay SMTP configurado) un correo. Nunca lanza error. */
-export async function enviarCorreo({ to, subject, html }) {
+/**
+ * Envía (o registra, si no hay SMTP configurado) un correo. Nunca lanza error.
+ * htmlBitacora: lo que se guarda en «Correos enviados» si no debe quedar el original (ej. códigos de acceso).
+ */
+export async function enviarCorreo({ to, subject, html, htmlBitacora }) {
   const para = [...new Set((to || []).filter(valido).map((e) => e.trim().toLowerCase()))];
   if (!para.length) return;
   let estado = 'simulado';
@@ -35,7 +38,7 @@ export async function enviarCorreo({ to, subject, html }) {
     console.log(`[correo simulado] ${subject} → ${para.join(', ')}`);
   }
   try {
-    await q('INSERT INTO emails (para, asunto, html, estado, error) VALUES ($1, $2, $3, $4, $5)', [para.join(', '), subject, html, estado, error]);
+    await q('INSERT INTO emails (para, asunto, html, estado, error) VALUES ($1, $2, $3, $4, $5)', [para.join(', '), subject, htmlBitacora || html, estado, error]);
   } catch (e) {
     console.error('[correo] no se pudo registrar en la bitácora:', e.message);
   }

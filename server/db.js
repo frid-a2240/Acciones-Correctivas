@@ -46,6 +46,17 @@ export async function initDb() {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS users_email_uq ON users (LOWER(email));
     ALTER TABLE users ADD COLUMN IF NOT EXISTS firma TEXT;
+    -- Recuperar contraseña: código de 6 dígitos (se guarda cifrado), vigencia e intentos fallidos
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_hash TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_expira TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_intentos INTEGER NOT NULL DEFAULT 0;
+    -- Entrada con usuario (número de control o usuario como n.valdez). El correo lo registra cada quien en su primer ingreso.
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS usuario TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS numero_empleado TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS primera_vez BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS ultimo_acceso TIMESTAMPTZ;
+    ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_usuario_uq ON users (LOWER(usuario));
 
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY,
@@ -90,13 +101,13 @@ export async function initDb() {
  */
 export async function asignarFirmasIniciales() {
   const mapa = [
-    ['jesus@isp.local', 'jesus.png'],
-    ['israel@isp.local', 'israel.png'],
-    ['nvaldez@isp.local', 'nadia.png'],
+    ['j.samaniego', 'jesus.png'],
+    ['i.mojica', 'israel.png'],
+    ['n.valdez', 'nadia.png'],
   ];
-  for (const [email, archivo] of mapa) {
+  for (const [usuario, archivo] of mapa) {
     if (!fs.existsSync(path.join(FIRMAS_DIR, archivo))) continue;
-    await q('UPDATE users SET firma = $1 WHERE LOWER(email) = $2 AND firma IS NULL', [`/firmas/${archivo}`, email]);
+    await q('UPDATE users SET firma = $1 WHERE LOWER(usuario) = $2 AND firma IS NULL', [`/firmas/${archivo}`, usuario]);
   }
 }
 
@@ -179,6 +190,7 @@ export async function insertCapa(doc) {
   return r.id;
 }
 export async function saveCapa(doc) {
+  recalc(doc); // las fechas límite dependen del avance (verificación y aprobación): siempre al día
   await q('UPDATE capas SET doc = $1, folio = $2, actualizado = NOW() WHERE id = $3', [sinId(doc), doc.folio, doc.id]);
 }
 
@@ -193,17 +205,12 @@ export async function nextFolio(tipo, fecha = hoy()) {
 // ---------- Datos iniciales (solo si la base está vacía) ----------
 export async function seed() {
   if ((await one('SELECT COUNT(*)::int AS n FROM users')).n > 0) return;
-  const pass = hashPass(process.env.DEFAULT_PASSWORD || 'isp2026');
-  const usuarios = [
-    ['Administrador SGI', 'admin@isp.local', 'Calidad', 'Responsable del SGI', 'admin'],
-    ['Jesús', 'jesus@isp.local', 'Dirección', 'Aprobador final', 'aprobador_final'],
-    ['Israel', 'israel@isp.local', 'Dirección', 'Aprobador final', 'aprobador_final'],
-    ['N. Valdez', 'nvaldez@isp.local', 'Calidad', 'Verificador', 'verificador'],
-    ['Participante Demo', 'participante@isp.local', 'Operaciones', 'Supervisor', 'participante'],
-  ];
-  for (const u of usuarios) {
-    await q('INSERT INTO users (nombre, email, departamento, puesto, rol, pass) VALUES ($1, $2, $3, $4, $5, $6)', [...u, pass]);
-  }
+  // Base nueva: solo un administrador con la contraseña inicial, que debe cambiar al entrar.
+  // Los demás usuarios se cargan con: node server/importar-usuarios.js
+  await q(
+    "INSERT INTO users (nombre, usuario, departamento, puesto, rol, pass, primera_vez) VALUES ('Administrador ISP', 'admin.isp', 'Sistemas', 'Administrador del sistema', 'admin', $1, TRUE)",
+    [hashPass(process.env.DEFAULT_PASSWORD || 'isp2026')],
+  );
 
   if (process.env.SEED_DEMO === 'false') return;
   const t = hoy();

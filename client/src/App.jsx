@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { api, getToken, ruta } from './api.js';
+import { api, getToken, ruta, setToken } from './api.js';
 import { Ctx } from './ctx.js';
+import { veIndicadores } from '../../shared/flows.js';
 import Layout from './components/Layout.jsx';
-import Login from './pages/Login.jsx';
+import Login, { PrimerIngreso } from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import NuevaCapa from './pages/NuevaCapa.jsx';
 import CapaDetalle from './pages/CapaDetalle.jsx';
@@ -40,6 +41,11 @@ export default function App() {
 
   if (!ready) return <div className="splash"><img src={ruta('/logo.png')} alt="" /></div>;
   if (!user) return <Login onLogin={setUser} />;
+  // Primer ingreso: cambiar la contraseña inicial y registrar su correo antes de usar el sistema
+  if (user.pendiente) {
+    const salir = async () => { await api('/logout', { method: 'POST' }).catch(() => {}); setToken(null); setUser(null); };
+    return <PrimerIngreso user={user} onListo={setUser} onSalir={salir} />;
+  }
 
   return (
     <Ctx.Provider value={{ user, setUser, users, loadUsers, notify }}>
@@ -50,7 +56,7 @@ export default function App() {
           <Route path="/capa/:id" element={<CapaDetalle />} />
           <Route path="/capa/:id/reporte" element={<Reporte />} />
           <Route path="/usuarios" element={<Usuarios />} />
-          <Route path="/indicadores" element={<Indicadores />} />
+          {veIndicadores(user) && <Route path="/indicadores" element={<Indicadores />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

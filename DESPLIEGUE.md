@@ -153,6 +153,26 @@ La base se ajusta sola al arrancar. Si cambió `despliegue\web.config`, vuelve a
 
 ---
 
+## Usuarios reales y correo (la primera vez que se actualice con esto)
+
+Además del `git pull`, `npm ci` y `npm run build` de la Parte 4:
+
+1. **Correo:** en el `.env` del servidor llena las líneas `SMTP_*` como vienen en `despliegue\env.servidor.ejemplo`.
+   `SMTP_PASS` es la misma contraseña de aplicación que `SMTP_PASSWORD` del `.env` de Infraestructura del servidor.
+2. **Lista de usuarios:** copia por Remote Desktop el archivo de la laptop
+   `C:\Users\frida.arroyo\Documents\ProgramasISP\CAPA\data\usuarios-iniciales.json` a
+   `D:\Aplicaciones\wwwroot\Acciones-Correctivas\data\`. **No lo subas a git:** trae datos de los empleados.
+3. Reinicia el sistema (crea las columnas nuevas) y carga los usuarios:
+   ```powershell
+   Restart-WebAppPool "Acciones-Correctivas"
+   cd D:\Aplicaciones\wwwroot\Acciones-Correctivas
+   node server\importar-usuarios.js
+   ```
+   Debe decir algo como *Nuevos: 260 · Convertidos de prueba: 3 · Borrados de prueba: 2*.
+4. Entra con `admin.isp` y revisa *Usuarios*.
+
+---
+
 ## Problemas comunes
 
 | Qué pasa | Qué revisar |

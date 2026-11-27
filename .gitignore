@@ -17,3 +17,7 @@ img/
 
 # Configuración propia del servidor (se copia de despliegue/ allá)
 /web.config
+
+# Lista de empleados (datos personales): nunca a git
+empleados_activos*.xlsx
+*.xlsx

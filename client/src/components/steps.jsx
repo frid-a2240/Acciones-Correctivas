@@ -2,8 +2,8 @@ import React from 'react';
 import { CalendarClock, Clock, Fish, Lightbulb, Mail, Paperclip, ShieldCheck, Wand2 } from 'lucide-react';
 import { useApp } from '../ctx.js';
 import {
-  CLASIFICACIONES, FLOWS, FUENTES, PREGUNTAS_5W2H, VERIF_DIAS, addDays, clasificacionesDe, decisionVerificacion,
-  esAuditoria, filasDe, fmtFecha, hoy, problemaD4, problemaManual, verifInfo, verifResultado, verificable,
+  CLASIFICACIONES, FLOWS, FUENTES, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, addDays, clasificacionesDe, decisionVerificacion,
+  esAuditoria, filasDe, fmtFecha, hoy, problemaAuto, problemaD4, problemaManual, verifInfo, verifResultado, verificable,
 } from '../../../shared/flows.js';
 import {
   ActionTable, DateInput, DecisionBox, DecisionResultado, Evidencias, FechaFija, Field, MarcaVerif, PersonInput, Segmented,
@@ -50,8 +50,12 @@ function ClasificacionSelect({ tipo, value, onChange }) {
 
 // ---------- Registro (encabezado) ----------
 export function RegistroForm({ h, set, tipo }) {
+  const { users } = useApp();
   const flow = FLOWS[tipo];
-  const calc = h.fechaEmision ? addDays(h.fechaEmision, flow.totalDias) : '';
+  // ¿El responsable elegido aún no registra su correo? (lo registra en su primer ingreso)
+  const elegido = h.responsableUsuario ? users.find((u) => u.usuario === h.responsableUsuario) : null;
+  const sinCorreo = !!elegido && !elegido.email;
+  const calc = h.fechaCierre || (h.fechaEmision ? addDays(h.fechaEmision, flow.totalDias) : '');
   const aud = esAuditoria(h.clasificacion); // NC mayor / menor: la fuente indica si la auditoría fue interna o externa
   return (
     <div className="form-grid">
@@ -67,19 +71,19 @@ export function RegistroForm({ h, set, tipo }) {
       <Field label="Descripción de la no conformidad *" wide>
         <textarea rows={4} value={h.descripcion || ''} placeholder="Describe brevemente qué se encontró…" onChange={(e) => set({ descripcion: e.target.value })} />
       </Field>
-      <Field label="Responsable" hint="Escribe y elige de la lista para llenar los demás datos">
+      <Field label="Responsable *" hint={elegido ? 'Es quien llenará las fases.' : 'Escribe su nombre o número de control y elígelo de la lista.'}>
         <PersonInput
           value={h.responsable}
-          placeholder="Nombre del responsable"
-          onChange={(v) => set({ responsable: v })}
-          onPick={(u) => set({ responsable: u.nombre, responsableCorreo: u.email, departamento: u.departamento, puesto: u.puesto })}
+          placeholder="Nombre o número de control"
+          onChange={(v) => set({ responsable: v, responsableUsuario: '', responsableCorreo: '', departamento: '', puesto: '' })}
+          onPick={(u) => set({ responsable: u.nombre, responsableUsuario: u.usuario || '', responsableCorreo: u.email, departamento: u.departamento, puesto: u.puesto })}
         />
       </Field>
-      <Field label="Correo del responsable">
-        <input type="email" value={h.responsableCorreo || ''} onChange={(e) => set({ responsableCorreo: e.target.value })} placeholder="correo@..." />
+      <Field label="Correo del responsable" hint={sinCorreo ? 'Aún no registra su correo: se agrega solo cuando entre por primera vez y lo registre.' : 'Se llena solo con el que registró.'}>
+        <input type="email" value={h.responsableCorreo || ''} readOnly placeholder={sinCorreo ? 'Aún sin registrar' : '—'} />
       </Field>
-      <Field label="Departamento / Área"><input value={h.departamento || ''} onChange={(e) => set({ departamento: e.target.value })} /></Field>
-      <Field label="Puesto"><input value={h.puesto || ''} onChange={(e) => set({ puesto: e.target.value })} /></Field>
+      <Field label="Departamento / Área"><input value={h.departamento || ''} readOnly /></Field>
+      <Field label="Puesto"><input value={h.puesto || ''} readOnly /></Field>
       <Field label="Emisor / Originador">
         <PersonInput value={h.emisor} onChange={(v) => set({ emisor: v })} placeholder="Quién detectó / emite" />
       </Field>
@@ -89,7 +93,9 @@ export function RegistroForm({ h, set, tipo }) {
       <Field label="Fecha de emisión">
         <DateInput value={h.fechaEmision || ''} max={hoy()} onChange={(v) => v && set({ fechaEmision: v })} />
       </Field>
-      <Field label="Fecha límite de cierre" hint={`Automática: emisión + ${flow.totalDias} días. No se puede modificar.`}>
+      <Field label="Fecha límite de cierre" hint={flow.verifKey
+        ? `Automática: emisión + ${flow.totalDias} días. No se puede modificar.`
+        : `Automática: ${APROB_DIAS} días después de que se verifica todo (estimada mientras tanto). No se puede modificar.`}>
         <FechaFija value={calc} titulo="La calcula el sistema; nadie la puede cambiar" />
       </Field>
       <Field label="Evidencia" wide>
@@ -130,18 +136,9 @@ export function EquipoStep({ data, set }) {
           ]}
         />
       </Seccion>
-      <Seccion title="5W + 2H" desc="Responde lo que aplique; no es obligatorio llenar todo.">
+      <Seccion title="5W + 2H" desc="Responde lo que aplique; no es obligatorio llenar todo. El resumen de tus respuestas pasa en automático a F4 · Problema a analizar.">
         <W5H2Fields data={data} set={set} />
       </Seccion>
-      <Field label="Descripción detallada del problema" hint="Este texto pasa en automático a F4 · Problema / No conformidad a analizar." wide className="highlight desc-det">
-        <textarea
-          rows={4}
-          className="auto-grow"
-          value={data.descripcionDetallada || ''}
-          placeholder="Describe el problema a detalle, con base en las respuestas de arriba"
-          onChange={(e) => set({ ...data, descripcionDetallada: e.target.value })}
-        />
-      </Field>
     </>
   );
 }
@@ -223,7 +220,8 @@ export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, le
 }
 
 /**
- * Verificación de un paso (D1 a D5): marca, fecha límite (solo la ve el verificador) y evidencia de la verificación.
+ * Verificación de un paso (D1 a D5): marca y fecha límite (solo la ve el verificador).
+ * Solo F5 (acciones correctivas y preventivas) lleva evidencia de la verificación; los demás pasos solo se marcan.
  * En D3 y D5 la marca va por actividad; aquí solo se resume.
  */
 export function VerificacionPaso({ doc, def, st, user, onVerificarPaso, onEvidencia }) {
@@ -232,6 +230,7 @@ export function VerificacionPaso({ doc, def, st, user, onVerificarPaso, onEviden
   const abierta = verificable(doc, def);
   const res = verifResultado(doc, def);
   const files = st.evidVerif || [];
+  const conEvidencia = def.key === FLOWS[doc.tipo].planKey;
   if (!abierta && res === 'Pendiente' && !files.length) {
     return doc.cerrada ? null : <div className="vp-espera"><ShieldCheck size={16} /> Al completar el paso, lo verifica {verificadores}.</div>;
   }
@@ -257,7 +256,7 @@ export function VerificacionPaso({ doc, def, st, user, onVerificarPaso, onEviden
           </div>
         )}
         {esVerif && info.limite && (
-          <span className={`vp-limite st-${info.code}`} title={`${VERIF_DIAS} días desde que se completó. Solo tú ves esta fecha.`}>
+          <span className={`vp-limite st-${info.code}`} title={`${VERIF_DIAS} días desde la fecha límite del paso (o desde la fecha más tardía de sus acciones o de cuando se completó). Solo tú ves esta fecha.`}>
             <CalendarClock size={15} /> Tu fecha límite: <b>{fmtFecha(info.limite)}</b> · {info.plazo}
           </span>
         )}
@@ -266,10 +265,12 @@ export function VerificacionPaso({ doc, def, st, user, onVerificarPaso, onEviden
       {res !== 'Rechazado' && st.rechazoPrevio?.comentario && !filas.length && (
         <div className="verif-motivo previo"><b>Rechazo anterior ({fmtFecha(st.rechazoPrevio.fecha)}):</b> {st.rechazoPrevio.comentario}</div>
       )}
-      <div className="acc-evid">
-        <span className="acc-evid-lbl"><Paperclip size={13} /> Evidencia de la verificación</span>
-        <Evidencias compact readOnly={!canVerify} files={files} onChange={onEvidencia} />
-      </div>
+      {(conEvidencia || files.length > 0) && (
+        <div className="acc-evid">
+          <span className="acc-evid-lbl"><Paperclip size={13} /> Evidencia de la verificación</span>
+          <Evidencias compact readOnly={!canVerify || !conEvidencia} files={files} onChange={onEvidencia} />
+        </div>
+      )}
     </section>
   );
 }
@@ -298,15 +299,15 @@ export function CincoPorques({ data, set }) {
 }
 
 export function CausaStep({ data, set, doc, editable }) {
-  // El problema se toma solo de la «Descripción detallada» de D1-D2, mientras nadie lo ajuste a mano
-  const auto = doc.steps.D1?.data?.descripcionDetallada || '';
+  // El problema es el resumen de las respuestas 5W+2H de F1-F2, mientras nadie lo ajuste a mano
+  const auto = problemaAuto(doc);
   const manual = problemaManual(data);
   return (
     <>
       <Field
         label="Problema / No conformidad a analizar"
         wide
-        hint={manual ? 'Ajustado a mano.' : auto ? 'Viene en automático de la «Descripción detallada del problema» de F1-F2.' : 'Se llena solo con la «Descripción detallada del problema» de F1-F2.'}
+        hint={manual ? 'Ajustado a mano.' : auto ? 'Resumen automático de las respuestas 5W+2H de F1-F2.' : 'Se llena solo con el resumen de las respuestas 5W+2H de F1-F2.'}
       >
         <textarea
           rows={3}
@@ -318,7 +319,7 @@ export function CausaStep({ data, set, doc, editable }) {
       </Field>
       {editable && auto && manual && data.problema !== auto && (
         <button type="button" className="link regen" onClick={() => set({ ...data, problema: '', problemaAuto: true })}>
-          <Wand2 size={14} /> Volver a usar la descripción de F1-F2
+          <Wand2 size={14} /> Volver a usar el resumen de F1-F2
         </button>
       )}
       <div className="d4-sep" />
@@ -338,14 +339,14 @@ export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado }
   const props = { readOnly, canVerify, onVerificar, legado };
   return (
     <>
-      <Seccion title="Acciones correctivas" desc={`Acciones para eliminar la causa raíz. Cada actividad lleva su propia evidencia. La verificación la marca ${verificadores}.`}>
+      <Seccion title="Acciones correctivas" desc={`Acciones para eliminar la causa raíz. Cada actividad lleva su propia evidencia. Si una acción tiene fecha posterior a la fecha límite, la fecha límite de este paso se recorre a esa fecha. La verificación la marca ${verificadores}.`}>
         <TablaActividades {...props} que="acción correctiva" rows={data.correctivas} onChange={(v) => set({ ...data, correctivas: v })} />
       </Seccion>
       <Seccion title="Acciones preventivas (evitar que se repita)">
         <TablaActividades {...props} que="acción preventiva" rows={data.preventivas} onChange={(v) => set({ ...data, preventivas: v })} empty={readOnly ? 'Sin acciones preventivas.' : undefined} />
       </Seccion>
       <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
-      {!readOnly && <AvisoCorreo texto={`Completa este paso cuando ya se cumplieron las acciones: se avisa a ${verificadores} y empiezan a contar sus ${VERIF_DIAS} días para verificar.`} />}
+      {!readOnly && <AvisoCorreo texto={`Completa este paso cuando ya se cumplieron las acciones: se avisa a ${verificadores}, que tiene ${VERIF_DIAS} días para verificar, contados desde la fecha límite de este paso (o desde la fecha de la acción más tardía, si es posterior).`} />}
     </>
   );
 }
