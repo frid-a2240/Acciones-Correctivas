@@ -92,10 +92,22 @@ async function avisar({ para, titulo, mensaje, doc, extra = '' }) {
 const comentarioHtml = (c) => (c ? `<blockquote style="margin:8px 0;padding:10px 14px;background:#f4f6f9;border-left:4px solid #00afaa;border-radius:6px">${esc(c)}</blockquote>` : '');
 
 // ---------- middlewares ----------
+// La sesión se cierra sola si pasa este tiempo sin usar el sistema
+const SESION_INACTIVA_MIN = 60;
 async function auth(req, res, next) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  const u = token && await one('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = $1 AND u.activo', [token]);
-  if (!u) return fail(res, 401, 'Tu sesión expiró, vuelve a entrar.');
+  const u = token && await one(
+    'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = $1 AND u.activo AND s.ultimo_uso > NOW() - make_interval(mins => $2)',
+    [token, SESION_INACTIVA_MIN],
+  );
+  if (!u) {
+    if (token) await q('DELETE FROM sessions WHERE token = $1', [token]);
+    return fail(res, 401, 'Tu sesión se cerró por seguridad. Vuelve a entrar.');
+  }
+  // La campanita consulta sola cada 30 s: eso no cuenta como actividad (si no, la sesión nunca vencería)
+  if (!(req.method === 'GET' && req.path === '/api/notifications')) {
+    await q("UPDATE sessions SET ultimo_uso = NOW() WHERE token = $1 AND ultimo_uso < NOW() - interval '1 minute'", [token]);
+  }
   req.user = pub(u);
   req.token = token;
   // Mientras no cambie la contraseña inicial y registre su correo, no puede usar nada más del sistema
@@ -861,6 +873,8 @@ try {
 }
 setTimeout(revisarSeguro, 15_000);
 setInterval(revisarSeguro, 60 * 60 * 1000);
+// Limpieza de sesiones vencidas
+setInterval(() => q('DELETE FROM sessions WHERE ultimo_uso < NOW() - make_interval(mins => $1)', [SESION_INACTIVA_MIN]).catch(() => {}), 30 * 60 * 1000);
 
 app.listen(PORT, () => {
   console.log(`\n  ISP · CAPA  →  API en http://localhost:${PORT}`);

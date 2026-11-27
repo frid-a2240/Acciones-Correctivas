@@ -67,6 +67,8 @@ export async function initDb() {
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       creado TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    -- última vez que se usó: la sesión se cierra sola tras un tiempo sin actividad
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ultimo_uso TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
     CREATE TABLE IF NOT EXISTS capas (
       id SERIAL PRIMARY KEY,

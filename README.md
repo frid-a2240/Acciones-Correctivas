@@ -27,6 +27,9 @@ Para instalarlo en el servidor (http://gacenssv03/Acciones-Correctivas) sigue `D
 - Al emitir una CAPA, al elegir al **responsable** se llenan solos su correo, departamento y puesto. Si aún no
   registra su correo, se le agrega solo cuando lo registre.
 - Contraseñas guardadas cifradas (scrypt). El login se bloquea unos minutos tras 10 intentos fallidos.
+- **Sesión:** vive solo en la pestaña (al cerrarla se pierde); si sale de la página sin cerrar sesión y regresa
+  (flecha atrás / adelante o escribiendo la dirección) pide entrar de nuevo; F5 no la cierra. Se cierra sola tras
+  60 min sin usar el sistema (`SESION_INACTIVA_MIN`; la campanita no cuenta como actividad).
 
 ## Correos
 Salen de la cuenta de Gmail **isp.amayacuriel@gmail.com** (la misma de Infraestructura), configurada en `.env`.
