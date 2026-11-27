@@ -53,11 +53,23 @@ const fail = (res, code, error) => res.status(code).json({ error });
 const linkCapa = (doc) => `${APP_URL}/capa/${doc.id}`;
 const correosRol = async (...roles) => (await q('SELECT email FROM users WHERE activo AND rol = ANY($1)', [roles])).map((r) => r.email);
 const userByEmail = (email) => one('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [String(email || '').trim()]);
-/** Usuario por lo que escribe en «Usuario»: su usuario / número de control, o su correo */
-const userByLogin = (ident) => {
+/**
+ * Cuentas que corresponden a lo que escribe en «Usuario»: su usuario / número de control (una sola),
+ * o su correo (pueden ser dos si una es de administrador y comparte el correo con la cuenta personal).
+ */
+async function cuentasDe(ident) {
   const v = String(ident || '').trim();
-  return v ? one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) OR LOWER(email) = LOWER($1) ORDER BY (LOWER(usuario) = LOWER($1)) DESC NULLS LAST LIMIT 1', [v]) : undefined;
-};
+  if (!v) return [];
+  const porUsuario = await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1)', [v]);
+  if (porUsuario) return [porUsuario];
+  return q('SELECT * FROM users WHERE LOWER(email) = LOWER($1) ORDER BY id', [v]);
+}
+const CORREO_COMPARTIDO = 'Ese correo es de más de una cuenta: escribe tu usuario (número de control o usuario de administrador).';
+/** ¿Ese correo ya lo usa otra cuenta? Entre cuentas personales no se repite; una de administrador sí puede compartirlo. */
+const correoOcupado = (email, id, rol) => one(
+  "SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2 AND (rol = 'admin') = ($3 = 'admin')",
+  [email, id, rol],
+);
 
 function log(doc, user, accion, comentario) {
   doc.historial = doc.historial || [];
@@ -175,8 +187,9 @@ const nuevaSesion = async (u) => {
 // ---------- sesión ----------
 app.post('/api/login', limitar('login', 10, 15), async (req, res) => {
   const { usuario, email, password } = req.body || {};
-  const u = await userByLogin(usuario ?? email);
-  if (!u || !u.activo || !checkPass(password || '', u.pass)) return fail(res, 400, 'Usuario o contraseña incorrectos.');
+  // con correo compartido entra a la cuenta cuya contraseña coincide
+  const u = (await cuentasDe(usuario ?? email)).find((x) => x.activo && checkPass(password || '', x.pass));
+  if (!u) return fail(res, 400, 'Usuario o contraseña incorrectos.');
   await q('UPDATE users SET ultimo_acceso = NOW() WHERE id = $1', [u.id]);
   res.json({ token: await nuevaSesion(u), user: pub(u) });
 });
@@ -191,7 +204,9 @@ app.post('/api/recuperar/solicitar', limitar('recuperar', 5, 15), async (req, re
   const ident = String(req.body?.usuario ?? req.body?.email ?? '').trim();
   if (!ident) return fail(res, 400, 'Escribe tu usuario (número de control) o tu correo.');
   if (!smtpActivo()) return fail(res, 503, 'El envío de correos no está configurado. Pide al administrador que te restablezca la contraseña.');
-  const u = await userByLogin(ident);
+  const cuentas = await cuentasDe(ident);
+  if (cuentas.length > 1) return fail(res, 400, CORREO_COMPARTIDO);
+  const u = cuentas[0];
   if (u?.activo && u.email) {
     const codigo = String(crypto.randomInt(100000, 1000000));
     await q('UPDATE users SET reset_hash = $1, reset_expira = NOW() + make_interval(mins => $2), reset_intentos = 0 WHERE id = $3', [hashPass(codigo), CODIGO_MIN, u.id]);
@@ -208,7 +223,9 @@ app.post('/api/recuperar/confirmar', limitar('confirmar', 10, 15), async (req, r
   const cod = String(codigo || '').trim();
   if (!/^\d{6}$/.test(cod)) return fail(res, 400, 'Escribe el código de 6 dígitos que te llegó por correo.');
   if (String(nueva || '').length < PASS_MIN) return fail(res, 400, `La nueva contraseña debe tener al menos ${PASS_MIN} caracteres.`);
-  const u = await userByLogin(usuario ?? email);
+  const cuentas = await cuentasDe(usuario ?? email);
+  if (cuentas.length > 1) return fail(res, 400, CORREO_COMPARTIDO);
+  const u = cuentas[0];
   if (!u?.activo || !u.reset_hash || !u.reset_expira || new Date(u.reset_expira) < new Date()) {
     return fail(res, 400, 'El código ya no es válido. Solicita uno nuevo.');
   }
@@ -255,7 +272,7 @@ app.post('/api/me/primer-ingreso', auth, async (req, res) => {
   if (falta.correo) {
     email = String(b.email || '').trim().toLowerCase();
     if (!correoValido(email)) return fail(res, 400, 'Escribe un correo válido: ahí te llegarán los avisos del sistema.');
-    if (await one('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [email, u.id])) return fail(res, 400, 'Ese correo ya lo registró otra persona.');
+    if (await correoOcupado(email, u.id, u.rol)) return fail(res, 400, 'Ese correo ya lo registró otra persona.');
   }
   if (falta.password) {
     const nueva = String(b.nueva || '');
@@ -288,11 +305,11 @@ app.get('/api/admin/usuarios', auth, roles('admin'), async (req, res) => res.jso
 
 const USUARIO_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/i;
 /** Valida usuario y correo (únicos). Regresa el texto del error o null. */
-async function validaUsuario({ usuario, email }, id = 0) {
+async function validaUsuario({ usuario, email, rol }, id = 0) {
   if (!USUARIO_RE.test(usuario)) return 'El usuario debe tener de 3 a 40 letras, números, puntos o guiones (ej. 204563 o n.valdez).';
   if (await one('SELECT id FROM users WHERE LOWER(usuario) = LOWER($1) AND id <> $2', [usuario, id])) return 'Ya existe otra persona con ese usuario.';
   if (email && !correoValido(email)) return 'El correo no es válido.';
-  if (email && await one('SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2', [email, id])) return 'Ya existe otra persona con ese correo.';
+  if (email && await correoOcupado(email, id, rol)) return 'Ya existe otra persona con ese correo.';
   return null;
 }
 
@@ -304,7 +321,7 @@ app.post('/api/users', auth, roles('admin'), async (req, res) => {
   const rol = b.rol || 'participante';
   if (!nombre || !usuario) return fail(res, 400, 'Nombre y usuario son obligatorios.');
   if (!ROLES[rol]) return fail(res, 400, 'Rol no válido.');
-  const err = await validaUsuario({ usuario, email });
+  const err = await validaUsuario({ usuario, email, rol });
   if (err) return fail(res, 400, err);
   // Siempre entra con contraseña temporal: en su primer ingreso la cambia y registra su correo
   const u = await one(
@@ -322,7 +339,7 @@ app.put('/api/users/:id', auth, roles('admin'), async (req, res) => {
   const usuario = b.usuario !== undefined ? String(b.usuario).trim() : (u.usuario || '');
   const email = b.email !== undefined ? (String(b.email).trim().toLowerCase() || null) : u.email;
   if (usuario || u.usuario) {
-    const err = await validaUsuario({ usuario, email }, u.id);
+    const err = await validaUsuario({ usuario, email, rol: b.rol || u.rol }, u.id);
     if (err) return fail(res, 400, err);
   }
   const activo = b.activo === undefined ? u.activo : !!b.activo;

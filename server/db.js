@@ -44,7 +44,11 @@ export async function initDb() {
       pass TEXT NOT NULL,
       activo BOOLEAN NOT NULL DEFAULT TRUE
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS users_email_uq ON users (LOWER(email));
+    -- Un correo por persona. Excepción: una cuenta de administrador puede compartir correo con la cuenta
+    -- personal de esa misma persona (ej. admin.isp y su número de control). Entre administradores tampoco se repite.
+    DROP INDEX IF EXISTS users_email_uq;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_email_personal_uq ON users (LOWER(email)) WHERE rol <> 'admin';
+    CREATE UNIQUE INDEX IF NOT EXISTS users_email_admin_uq ON users (LOWER(email)) WHERE rol = 'admin';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS firma TEXT;
     -- Recuperar contraseña: código de 6 dígitos (se guarda cifrado), vigencia e intentos fallidos
     ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_hash TEXT;
