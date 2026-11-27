@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, AlertCircle, MailCheck, LogOut } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, KeyRound, MailCheck, LogOut } from 'lucide-react';
 import { api, setToken, ruta } from '../api.js';
 import './login.css';
 
 const PASS_MIN = 8;
+// Contraseña genérica del primer ingreso (DEFAULT_PASSWORD del servidor). Al entrar, el sistema obliga a cambiarla.
+const PASS_GENERICA = 'isp2026';
 
 function CampoPassword({ id, label, value, onChange, placeholder = '••••••••', autoComplete = 'current-password', autoFocus }) {
   const [ver, setVer] = useState(false);
@@ -181,6 +183,10 @@ export default function Login({ onLogin }) {
                 <input id="ls-user" className="ls-input" type="text" placeholder="Tu número de control" value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
               </div>
               <CampoPassword id="ls-pw" label="Contraseña" value={password} onChange={setPassword} />
+              <div className="ls-info">
+                <KeyRound size={18} />
+                <span>¿Es tu primera vez? Entra con tu número de control y la contraseña genérica <strong>{PASS_GENERICA}</strong>. Después crearás la tuya.</span>
+              </div>
               {errorBox}
               <button className="ls-btn" type="submit" disabled={busy}>
                 {busy && <span className="ls-spinner" />}
