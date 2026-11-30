@@ -400,6 +400,9 @@ const mismo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(
 // Quién puede emitir CAPAs y 5W+2H: el verificador (Nadia) y los aprobadores finales (Jesús e Israel)
 export const CREAN_CAPAS = ['verificador', 'aprobador_final'];
 export const puedeCrear = (user) => CREAN_CAPAS.includes(user?.rol);
+// El límite de cierre de la CAPA solo lo ven verificador, aprobadores y administrador: a los participantes
+// los confunde (cada fase tiene su propia fecha límite)
+export const verCierre = (user) => !!user && user.rol !== 'participante';
 // El módulo de Indicadores no es para participantes
 export const veIndicadores = (user) => !!user && user.rol !== 'participante';
 

@@ -446,7 +446,10 @@ app.post('/api/capas', auth, roles(...CREAN_CAPAS), async (req, res) => {
   await avisar({
     para: [h.responsableCorreo],
     titulo: `${doc.folio} · Se te asignó como responsable`,
-    mensaje: `${req.user.nombre} registró la ${FLOWS[tipo].label} ${doc.folio} y te asignó como responsable. Fecha límite de cierre: ${fmtFecha(h.fechaCierre)}.`,
+    mensaje: (() => {
+      const primera = FLOWS[tipo].steps.find((s) => s.kind !== 'registro');
+      return `${req.user.nombre} registró la ${FLOWS[tipo].label} ${doc.folio} y te asignó como responsable. Tu primera fase (${primera.short} · ${primera.title}) vence el ${fmtFecha(doc.steps[primera.key].fechaCompromiso)}; cada fase tiene su propia fecha límite.`;
+    })(),
     doc,
     extra: comentarioHtml(h.descripcion),
   });

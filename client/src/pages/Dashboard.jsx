@@ -7,8 +7,7 @@ import { api, store } from '../api.js';
 import { useApp, puedeAprobar, puedeVerificar } from '../ctx.js';
 import { DateInput, EstadoPill, Segmented, StatusChip } from '../components/ui.jsx';
 import {
-  FLOWS, capaEstado, fmtFecha, hoy, normalizar, porVerificar, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, puedeCrear, veIndicadores,
-} from '../../../shared/flows.js';
+  FLOWS, capaEstado, fmtFecha, hoy, normalizar, porVerificar, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, puedeCrear, veIndicadores, verCierre } from '../../../shared/flows.js';
 
 const iniciales = (n) => String(n || '?').split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
@@ -50,7 +49,11 @@ function MisPendientes({ items }) {
 
 const FILTRO_INICIAL = { q: '', tipo: 'todas', estado: 'abiertas', desde: '', hasta: '' };
 
-function Celda({ doc, def, st, today, cerrada }) {
+function Celda({ doc, def, st, today, cerrada, sinFecha }) {
+  if (sinFecha && !st.done) {
+    // participantes: la aprobación (cierre) sin fecha
+    return <td className="mx-cell st-pending" title={def.title}><div className="mx-date">—</div><div className="mx-sub">Aprobación</div></td>;
+  }
   const info = stepInfo(def, st, today, cerrada);
   const verif = def.verifica && st.done && verifResultado(doc, def) === 'Verificado';
   const titulo = st.done
@@ -66,13 +69,15 @@ function Celda({ doc, def, st, today, cerrada }) {
 
 function Matriz({ tipo, rows, today }) {
   const nav = useNavigate();
+  const { user } = useApp();
+  const conCierre = verCierre(user);
   const flow = FLOWS[tipo];
   if (!rows.length) return null;
   return (
     <div className="card mx-card">
       <div className="mx-title">
         <h3>{flow.label}</h3>
-        <span className="muted">{flow.nombre} · {flow.totalDias} días</span>
+        <span className="muted">{flow.nombre}{conCierre ? ` · ${flow.totalDias} días` : ''}</span>
         <span className="count">{rows.length}</span>
       </div>
       <div className="mx-scroll">
@@ -100,12 +105,12 @@ function Matriz({ tipo, rows, today }) {
                     {[c.header.responsable, c.header.departamento].filter(Boolean).join(' · ') || 'Sin responsable'}
                   </div>
                 </td>
-                {flow.steps.map((s) => <Celda key={s.key} doc={c} def={s} st={c.steps[s.key]} today={today} cerrada={c.cerrada} />)}
+                {flow.steps.map((s) => <Celda key={s.key} doc={c} def={s} st={c.steps[s.key]} today={today} cerrada={c.cerrada} sinFecha={!conCierre && s.kind === 'aprobacion'} />)}
                 <td className="mx-status">
                   <EstadoPill estado={c._estado} />
                   <div className="bar"><span style={{ width: `${c._prog}%` }} /></div>
                   <small className="muted">
-                    {c.cerrada ? `Cerrada ${fmtFecha(c.fechaCierreReal)}` : `Cierre ${fmtFecha(c.header.fechaCierre)} · ${diffDays(today, c.header.fechaCierre)} d`}
+                    {c.cerrada ? `Cerrada ${fmtFecha(c.fechaCierreReal)}` : conCierre ? `Cierre ${fmtFecha(c.header.fechaCierre)} · ${diffDays(today, c.header.fechaCierre)} d` : ''}
                   </small>
                 </td>
               </tr>

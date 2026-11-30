@@ -3,8 +3,7 @@ import { CalendarClock, Clock, Fish, Lightbulb, Mail, Paperclip, ShieldCheck, Wa
 import { useApp } from '../ctx.js';
 import {
   CLASIFICACIONES, FLOWS, FUENTES, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, diasVerificacion, addDays, clasificacionesDe, decisionVerificacion,
-  esAuditoria, filasDe, fmtFecha, hoy, problemaAuto, problemaD4, problemaManual, verifInfo, verifResultado, verificable,
-} from '../../../shared/flows.js';
+  esAuditoria, filasDe, fmtFecha, hoy, problemaAuto, problemaD4, problemaManual, verifInfo, verifResultado, verificable, verCierre } from '../../../shared/flows.js';
 import {
   ActionTable, DateInput, DecisionBox, DecisionResultado, Evidencias, FechaFija, Field, MarcaVerif, PersonInput, Segmented,
 } from './ui.jsx';
@@ -50,7 +49,7 @@ function ClasificacionSelect({ tipo, value, onChange }) {
 
 // ---------- Registro (encabezado) ----------
 export function RegistroForm({ h, set, tipo }) {
-  const { users } = useApp();
+  const { users, user } = useApp();
   const flow = FLOWS[tipo];
   // ¿El responsable elegido aún no registra su correo? (lo registra en su primer ingreso)
   const elegido = h.responsableUsuario ? users.find((u) => u.usuario === h.responsableUsuario) : null;
@@ -93,11 +92,11 @@ export function RegistroForm({ h, set, tipo }) {
       <Field label="Fecha de emisión">
         <DateInput value={h.fechaEmision || ''} max={hoy()} onChange={(v) => v && set({ fechaEmision: v })} />
       </Field>
-      <Field label="Fecha límite de cierre" hint={flow.verifKey
+      {verCierre(user) && <Field label="Fecha límite de cierre" hint={flow.verifKey
         ? `Automática: emisión + ${flow.totalDias} días. No se puede modificar.`
         : `Automática: emisión + ${flow.totalDias} días (ya incluye los ${APROB_DIAS} de aprobación). Solo se recorre si una acción de F5 tiene fecha posterior. No se puede modificar.`}>
         <FechaFija value={calc} titulo="La calcula el sistema; nadie la puede cambiar" />
-      </Field>
+      </Field>}
       <Field label="Evidencia" wide>
         <Evidencias files={h.evidencias || []} onChange={(v) => set({ evidencias: v })} />
       </Field>

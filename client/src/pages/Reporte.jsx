@@ -7,8 +7,7 @@ import { firmaDe } from '../components/ui.jsx';
 import { Pescado } from '../components/Pescado.jsx';
 import {
   FLOWS, PREGUNTAS_5W2H, capaEstado, decisionVerificacion, esAuditoria, firmaResponsable, fmtFecha, fuenteTexto, hayCausas, hoy, problemaD4, puedeEditar,
-  stepInfo, verifResultado,
-} from '../../../shared/flows.js';
+  stepInfo, verifResultado, verCierre } from '../../../shared/flows.js';
 
 // Hoja carta a 96 dpi: 8.5 × 11 in
 const HOJA_W = 816;
@@ -45,9 +44,21 @@ function Porques({ data, siVacio = null }) {
 }
 
 /** Un renglón del reporte por paso: inicia con su clave (D1-D2, D3… / F1, F2…) */
-function Renglon({ doc, def, today, children }) {
+function Renglon({ doc, def, today, children, sinFecha }) {
   const st = doc.steps[def.key];
   const info = stepInfo(def, st, today, doc.cerrada);
+  if (sinFecha && !st.done) {
+    // participantes: la aprobación (cierre) sin fecha límite
+    return (
+      <section className="hj-r">
+        <div className="hj-r-cod">{def.short}</div>
+        <div className="hj-r-body">
+          <header className="hj-r-head"><b>{def.title}</b><span><em className="hj-st st-pending">Pendiente</em></span></header>
+          <div className="hj-r-cont">{children}</div>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="hj-r">
       <div className="hj-r-cod">{def.short}</div>
@@ -75,6 +86,7 @@ function Decision({ dec, ok, no }) {
 
 /** Pasos en orden, uno por renglón */
 function Pasos({ doc, flow, today }) {
+  const { user } = useApp();
   const s = doc.steps;
   const legado = !!doc.verificacion?.legado; // verificada con el paso D6, que ya no existe
   const contenido = (def) => {
@@ -135,7 +147,7 @@ function Pasos({ doc, flow, today }) {
   };
   return (
     <div className="hj-renglones">
-      {flow.steps.map((def) => <Renglon key={def.key} doc={doc} def={def} today={today}>{contenido(def)}{verif(def)}</Renglon>)}
+      {flow.steps.map((def) => <Renglon key={def.key} doc={doc} def={def} today={today} sinFecha={def.kind === 'aprobacion' && !verCierre(user)}>{contenido(def)}{verif(def)}</Renglon>)}
     </div>
   );
 }
@@ -265,7 +277,7 @@ export default function Reporte() {
                 <div><small>{esAuditoria(h.clasificacion) ? 'Fuente / Auditoría' : 'Fuente'}</small><b>{fuenteTexto(h)}</b></div>
                 <div><small>Clasificación</small><b>{h.clasificacion || '—'}</b></div>
                 <div><small>Emisión</small><b>{fmtFecha(h.fechaEmision)}</b></div>
-                <div><small>Límite de cierre</small><b>{fmtFecha(h.fechaCierre)}</b></div>
+                {verCierre(user) && <div><small>Límite de cierre</small><b>{fmtFecha(h.fechaCierre)}</b></div>}
                 <div><small>{doc.cerrada ? 'Cerrada el' : 'Estatus'}</small><b>{doc.cerrada ? fmtFecha(doc.fechaCierreReal) : estado.label}</b></div>
               </div>
 

@@ -12,8 +12,7 @@ import {
 } from '../components/steps.jsx';
 import {
   FLOWS, capaEstado, diffDays, esResponsable, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, puedeEditar,
-  stepInfo, verifInfo, verificable,
-} from '../../../shared/flows.js';
+  stepInfo, verifInfo, verificable, verCierre } from '../../../shared/flows.js';
 
 const ICONOS = {
   registro: FileText, equipo: Users, w5h2: ListChecks, porques: Lightbulb, contencion: Shield, causa: Fish,
@@ -248,7 +247,6 @@ export default function CapaDetalle() {
           <div>
             <div className="folio-row">
               <h1>{doc.folio}</h1>
-              <span className="tag">{flow.label}</span>
               {doc.demo && <span className="tag-demo">DEMO</span>}
               <EstadoPill estado={estado} />
             </div>
@@ -265,13 +263,15 @@ export default function CapaDetalle() {
           <div><small>Departamento</small><strong>{doc.header.departamento || '—'}</strong></div>
           <div><small>Emisor</small><strong>{doc.header.emisor || '—'}</strong></div>
           <div><small>Emisión</small><strong>{fmtFecha(doc.header.fechaEmision)}</strong></div>
-          <div><small>Límite de cierre</small><strong>{fmtFecha(doc.header.fechaCierre)}</strong></div>
-          <div>
-            <small>{doc.cerrada ? 'Cerrada' : 'Días restantes'}</small>
-            <strong className={!doc.cerrada && diasCierre < 0 ? 'txt-bad' : ''}>
-              {doc.cerrada ? fmtFecha(doc.fechaCierreReal) : diasCierre >= 0 ? `${diasCierre} días` : `${-diasCierre} días tarde`}
-            </strong>
-          </div>
+          {verCierre(user) && <div><small>Límite de cierre</small><strong>{fmtFecha(doc.header.fechaCierre)}</strong></div>}
+          {(verCierre(user) || doc.cerrada) && (
+            <div>
+              <small>{doc.cerrada ? 'Cerrada' : 'Días restantes'}</small>
+              <strong className={!doc.cerrada && diasCierre < 0 ? 'txt-bad' : ''}>
+                {doc.cerrada ? fmtFecha(doc.fechaCierreReal) : diasCierre >= 0 ? `${diasCierre} días` : `${-diasCierre} días tarde`}
+              </strong>
+            </div>
+          )}
         </div>
       </div>
 
@@ -336,14 +336,15 @@ export default function CapaDetalle() {
         <aside className="stepper">
           {flow.steps.map((s, i) => {
             const sst = doc.steps[s.key];
-            const info = stepInfo(s, sst, today, doc.cerrada);
+            const sinFecha = s.kind === 'aprobacion' && !verCierre(user) && !sst.done;
+            const info = sinFecha ? { code: 'pending', label: 'Pendiente' } : stepInfo(s, sst, today, doc.cerrada);
             return (
               <button key={s.key} className={`step-item st-${info.code} ${s.key === selKey ? 'sel' : ''}`} onClick={() => irA(s.key)}>
                 <span className="step-dot">{sst.done ? <Check size={14} strokeWidth={3} /> : i}</span>
                 <span className="step-txt">
                   <span className="step-name"><b>{s.short}</b> {s.title}</span>
                   <span className="step-sub">
-                    {sst.done ? `Contestado ${fmtFecha(sst.fechaContestacion)}` : `Vence ${fmtFecha(sst.fechaCompromiso)}`}
+                    {sst.done ? `Contestado ${fmtFecha(sst.fechaContestacion)}` : sinFecha ? 'Lo aprueban los aprobadores finales' : `Vence ${fmtFecha(sst.fechaCompromiso)}`}
                   </span>
                   <span className="step-chips">
                     <StatusChip info={info} small />
@@ -371,17 +372,17 @@ export default function CapaDetalle() {
           </div>
 
           <div className="dates-row">
-            <div className="dates-fixed" title={def.key === flow.planKey && !flow.verifKey ? `Automática: emisión + ${def.offset} días, o la fecha de la acción más tardía si es posterior. No se puede modificar.` : def.kind === 'aprobacion' && !flow.verifKey ? `Automática: ${def.dias} días después de que se verifica todo (estimada mientras tanto). No se puede modificar.` : def.offset ? `Automática: emisión + ${def.offset} días. No se puede modificar.` : 'Es la fecha de emisión'}>
+            {!(def.kind === 'aprobacion' && !verCierre(user)) && <div className="dates-fixed" title={def.key === flow.planKey && !flow.verifKey ? `Automática: emisión + ${def.offset} días, o la fecha de la acción más tardía si es posterior. No se puede modificar.` : def.kind === 'aprobacion' && !flow.verifKey ? `Automática: ${def.dias} días después de que se verifica todo (estimada mientras tanto). No se puede modificar.` : def.offset ? `Automática: emisión + ${def.offset} días. No se puede modificar.` : 'Es la fecha de emisión'}>
               <span>Fecha límite</span>
               <strong><Lock size={13} className="dates-lock" /> {fmtFecha(st.fechaCompromiso)}</strong>
-            </div>
+            </div>}
             <div className="dates-fixed" title="Se registra sola al completar el paso; no se puede modificar">
               <span>Fecha de contestación</span>
               {st.done && st.fechaContestacion
                 ? <strong>{fmtFecha(st.fechaContestacion)}</strong>
                 : <em>Se registra al completar</em>}
             </div>
-            <div className="dates-status"><span>Estatus</span><StatusChip info={infoSel} /></div>
+            <div className="dates-status"><span>Estatus</span><StatusChip info={def.kind === 'aprobacion' && !verCierre(user) && !st.done ? { code: 'pending', label: 'Pendiente' } : infoSel} /></div>
           </div>
 
           <div className="panel-body">
