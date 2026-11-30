@@ -95,7 +95,7 @@ export function RegistroForm({ h, set, tipo }) {
       </Field>
       <Field label="Fecha límite de cierre" hint={flow.verifKey
         ? `Automática: emisión + ${flow.totalDias} días. No se puede modificar.`
-        : `Automática: ${APROB_DIAS} días después de que se verifica todo (estimada mientras tanto). No se puede modificar.`}>
+        : `Automática: emisión + ${flow.totalDias} días (ya incluye los ${APROB_DIAS} de aprobación). Solo se recorre si una acción de F5 tiene fecha posterior. No se puede modificar.`}>
         <FechaFija value={calc} titulo="La calcula el sistema; nadie la puede cambiar" />
       </Field>
       <Field label="Evidencia" wide>

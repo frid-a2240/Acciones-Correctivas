@@ -216,8 +216,16 @@ export function recalc(doc) {
     if (!flow.verifKey && s.key === flow.planKey) st.fechaCompromiso = masTardia([st.fechaCompromiso, ...filasDe(s, st).map((r) => r?.fecha)]);
     st.manual = false;
   }
-  doc.header.fechaCierre = flow.verifKey ? addDays(em, flow.totalDias) : limiteAprobacion(doc);
-  if (!flow.verifKey) doc.steps[flow.aprobKey].fechaCompromiso = doc.header.fechaCierre;
+  if (flow.verifKey) {
+    doc.header.fechaCierre = addDays(em, flow.totalDias);
+  } else {
+    // Aprobación y cierre: APROB_DIAS después de que se verifica todo
+    const aprob = limiteAprobacion(doc);
+    doc.steps[flow.aprobKey].fechaCompromiso = aprob;
+    // Límite de cierre de la CAPA: fijo en emisión + totalDias (38, ya con los días de aprobación).
+    // Solo se recorre si el plan de acción se recorrió (una acción con fecha posterior) y ya no alcanza.
+    doc.header.fechaCierre = [addDays(em, flow.totalDias), aprob].sort().pop();
+  }
   doc.header.fechaCierreManual = false;
   return doc;
 }

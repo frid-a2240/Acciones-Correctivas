@@ -48,8 +48,9 @@ Correos automáticos:
 - **CAPA (38 días estimados):** F1-F2 y F3 Contención: día 3 · F4 Causa raíz: 7 días (día 10) · F5 Plan de acción: 14 días (día 24)
   · Verificación: 12 días (`VERIF_DIAS`); en F3 Contención solo 3 días (`verifDias`) · Aprobación y cierre: 2 días
   (`APROB_DIAS`) después de que se verifica todo.
-  - El «Límite de cierre» del encabezado es de toda la CAPA (igual en todas las fases): mientras falte verificar es el
-    estimado (día 38); al quedar todo verificado pasa a 2 días después de la última verificación.
+  - El «Límite de cierre» del encabezado es de toda la CAPA (igual en todas las fases) y es **fijo: emisión + 38 días**
+    (ya con los 2 de aprobación). Solo se recorre si una acción de F5 tiene fecha posterior y ya no alcanza.
+    Los 2 días de Jesús e Israel se ven en el paso «Cierre» (2 días después de que se verifica todo).
   - Al completar F4, el «Problema / No conformidad a analizar» queda fijo (ya no cambia aunque se modifique F1-F2).
   - Si una acción de F5 tiene fecha posterior a su fecha límite, la fecha límite de F5 se recorre a esa fecha (no sale vencido).
   - Los días del verificador cuentan desde la **fecha límite del paso**; si el paso se completó después, o alguna acción tiene
