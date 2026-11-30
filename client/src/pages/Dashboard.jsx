@@ -213,7 +213,7 @@ export default function Dashboard() {
                 : 'Todo en orden. Aquí tienes el seguimiento de las acciones correctivas y preventivas.'}
             </p>
             <div className="hero-btns">
-              {puedeCrear(user) && <Link to="/nueva" className="btn primary"><Plus size={18} /> Nueva CAPA</Link>}
+              {puedeCrear(user) && <Link to="/nueva" className="btn primary"><Plus size={18} /> Nueva</Link>}
               {veIndicadores(user) && <Link to="/indicadores" className="btn on-dark"><ChartColumn size={17} /> Ver indicadores</Link>}
             </div>
           </div>
