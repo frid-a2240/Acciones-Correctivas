@@ -457,3 +457,16 @@ textarea.auto-grow { field-sizing: content; min-height: 64px; }
 .pill.us-st-inactivo { background: #eef1f5; color: var(--muted); }
 .us-mas { padding: 10px 14px; margin: 0; }
 @media (max-width: 900px) { .us-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ===== Tablas de acciones apiladas (contención, plan de acción): la actividad arriba, sus datos abajo ===== */
+.atable.apilada { container-type: inline-size; }
+.atable.apilada .atable-head { display: none; }
+.atable.apilada .atable-row { position: relative; align-items: start; column-gap: 12px; row-gap: 10px; padding: 12px 48px 10px 12px; }
+.atable.apilada.ro .atable-row { padding-right: 12px; }
+.atable.apilada .atable-row .cell:first-child { grid-column: 1 / -1; }
+.atable.apilada .cell-label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .03em; }
+.atable.apilada .atable-row .icon-btn.del { position: absolute; top: 30px; right: 8px; }
+.atable.apilada .cell-ro { padding: 2px 0; }
+@container (max-width: 860px) { .atable.apilada .atable-row { grid-template-columns: 1fr 1fr !important; } }
+/* textos largos (correos) se acomodan en su celda en vez de encimarse con la siguiente */
+.cell-ro { overflow-wrap: anywhere; }

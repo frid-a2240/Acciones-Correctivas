@@ -102,8 +102,12 @@ export function PersonInput({ value, onChange, onPick, placeholder = 'Nombre', .
  * Tabla de acciones editable. columns: [{ key, label, type: text|person|date|status|email|textarea, w }]
  * En celular cada fila se convierte en tarjeta.
  */
-export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar acción', empty = 'Aún no hay acciones.', readOnly, detalle, filaFija, sinQuitar }) {
-  const tpl = columns.map((c) => c.w || '1fr').join(' ') + (readOnly ? '' : ' 40px');
+/**
+ * apilada: la primera columna (la actividad) va arriba a todo lo ancho y los demás datos abajo, cada uno con su
+ * etiqueta. Así los correos y las fechas tienen espacio y no se enciman.
+ */
+export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar acción', empty = 'Aún no hay acciones.', readOnly, detalle, filaFija, sinQuitar, apilada }) {
+  const tpl = (apilada ? columns.slice(1) : columns).map((c) => c.w || '1fr').join(' ') + (readOnly || apilada ? '' : ' 40px');
   const set = (i, patch) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const add = () => onChange([
     ...rows,
@@ -138,7 +142,7 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
           </select>
         );
       case 'email':
-        return <input type="email" value={v} placeholder="correo@..." onChange={(e) => set(i, { [c.key]: e.target.value })} />;
+        return <input type="email" value={v} title={v} placeholder="correo@..." onChange={(e) => set(i, { [c.key]: e.target.value })} />;
       case 'textarea':
         return <textarea rows={1} value={v} placeholder={c.placeholder || ''} onChange={(e) => set(i, { [c.key]: e.target.value })} />;
       default:
@@ -147,7 +151,7 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
   };
 
   return (
-    <div className="atable">
+    <div className={`atable${apilada ? ' apilada' : ''}${readOnly ? ' ro' : ''}`}>
       <div className="atable-head" style={{ gridTemplateColumns: tpl }}>
         {columns.map((c) => <div key={c.key}>{c.label}</div>)}
         {!readOnly && <div />}

@@ -11,7 +11,7 @@ import {
 } from './db.js';
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
-  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS,
+  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, problemaD4,
   clasificacionesDe, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
@@ -654,6 +654,9 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
       doc,
     });
   }
+
+  // F4: el «Problema / No conformidad a analizar» queda fijo al completar el paso (ya no cambia aunque cambie F1-F2)
+  if (def.kind === 'causa') st.data = { ...st.data, problema: problemaD4(doc), problemaAuto: false };
 
   if (def.kind === 'contencion' || def.kind === 'tratamiento') {
     const acciones = st.data?.acciones || [];

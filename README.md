@@ -46,7 +46,11 @@ Correos automáticos:
 
 ## Tiempos (editar en `shared/flows.js`)
 - **CAPA (38 días estimados):** F1-F2 y F3 Contención: día 3 · F4 Causa raíz: 7 días (día 10) · F5 Plan de acción: 14 días (día 24)
-  · Verificación: 12 días (`VERIF_DIAS`) · Aprobación y cierre: 2 días (`APROB_DIAS`) después de que se verifica todo.
+  · Verificación: 12 días (`VERIF_DIAS`); en F3 Contención solo 3 días (`verifDias`) · Aprobación y cierre: 2 días
+  (`APROB_DIAS`) después de que se verifica todo.
+  - El «Límite de cierre» del encabezado es de toda la CAPA (igual en todas las fases): mientras falte verificar es el
+    estimado (día 38); al quedar todo verificado pasa a 2 días después de la última verificación.
+  - Al completar F4, el «Problema / No conformidad a analizar» queda fijo (ya no cambia aunque se modifique F1-F2).
   - Si una acción de F5 tiene fecha posterior a su fecha límite, la fecha límite de F5 se recorre a esa fecha (no sale vencido).
   - Los días del verificador cuentan desde la **fecha límite del paso**; si el paso se completó después, o alguna acción tiene
     fecha posterior (ej. espera de material hasta el 2-ene), desde esa fecha más tardía.

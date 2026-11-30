@@ -2,7 +2,7 @@ import React from 'react';
 import { CalendarClock, Clock, Fish, Lightbulb, Mail, Paperclip, ShieldCheck, Wand2 } from 'lucide-react';
 import { useApp } from '../ctx.js';
 import {
-  CLASIFICACIONES, FLOWS, FUENTES, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, addDays, clasificacionesDe, decisionVerificacion,
+  CLASIFICACIONES, FLOWS, FUENTES, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, diasVerificacion, addDays, clasificacionesDe, decisionVerificacion,
   esAuditoria, filasDe, fmtFecha, hoy, problemaAuto, problemaD4, problemaManual, verifInfo, verifResultado, verificable,
 } from '../../../shared/flows.js';
 import {
@@ -12,9 +12,9 @@ import { Pescado } from './Pescado.jsx';
 
 const COLS_ACCION = [
   { key: 'actividad', label: 'Actividad', type: 'textarea', w: '2fr', placeholder: '¿Qué se va a hacer?' },
-  { key: 'responsable', label: 'Responsable', type: 'person', w: '1.3fr' },
-  { key: 'correo', label: 'Correo', type: 'email', w: '1.3fr' },
-  { key: 'fecha', label: 'Fecha', type: 'date', w: '150px' },
+  { key: 'responsable', label: 'Responsable', type: 'person', w: '1.2fr' },
+  { key: 'correo', label: 'Correo', type: 'email', w: '1.5fr' },
+  { key: 'fecha', label: 'Fecha', type: 'date', w: '170px' },
   { key: 'estatus', label: 'Estatus', type: 'status', w: '135px' },
 ];
 
@@ -159,7 +159,7 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
     {
       key: 'verificacion',
       label: 'Verificación',
-      w: '150px',
+      w: '160px',
       // antes de este cambio las actividades no se verificaban una por una
       render: (r) => (legado && (r.verificacion || 'Pendiente') === 'Pendiente' ? <div className="cell-ro">—</div> : (
         <MarcaVerif valor={r.verificacion || 'Pendiente'} por={r.verificadoPor} fecha={r.verificadoFecha} canVerify={canVerify && !!r.id} onSet={(v, com) => onVerificar(r.id, v, com)} />
@@ -169,6 +169,7 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
   const fija = (r) => r.verificacion === 'Verificado';
   return (
     <ActionTable
+      apilada
       rows={rows}
       onChange={onChange}
       columns={cols}
@@ -256,7 +257,7 @@ export function VerificacionPaso({ doc, def, st, user, onVerificarPaso, onEviden
           </div>
         )}
         {esVerif && info.limite && (
-          <span className={`vp-limite st-${info.code}`} title={`${VERIF_DIAS} días desde la fecha límite del paso (o desde la fecha más tardía de sus acciones o de cuando se completó). Solo tú ves esta fecha.`}>
+          <span className={`vp-limite st-${info.code}`} title={`${diasVerificacion(def)} días desde la fecha límite del paso (o desde la fecha más tardía de sus acciones o de cuando se completó). Solo tú ves esta fecha.`}>
             <CalendarClock size={15} /> Tu fecha límite: <b>{fmtFecha(info.limite)}</b> · {info.plazo}
           </span>
         )}

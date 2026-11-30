@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe } from '../shared/flows.js';
+import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, problemaD4 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -161,6 +161,11 @@ export async function normalizarDocs() {
         doc.verificacion = { ...d6.decision, responsable: h.responsable || '', legado: true };
         doc.verifMigrada = true;
       }
+    }
+    // F4 ya completado: el problema a analizar queda fijo (antes se seguía tomando en vivo de F1-F2)
+    const d4 = doc.steps.D4;
+    if (doc.tipo === 'CAPA' && d4?.done && d4.data?.problemaAuto !== false) {
+      d4.data = { ...d4.data, problema: problemaD4(doc), problemaAuto: false };
     }
     recalc(doc);
     if (JSON.stringify(doc) !== antes) await saveCapa(doc);

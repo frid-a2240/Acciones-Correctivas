@@ -23,7 +23,8 @@ export const FLOWS = {
     steps: [
       { key: 'D0', short: 'Emisión', title: 'Registro de la no conformidad', kind: 'registro', offset: 0 },
       { key: 'D1', short: 'F1-F2', title: 'Equipo y descripción del problema', kind: 'equipo', offset: 3, dias: 3, verifica: true },
-      { key: 'D3', short: 'F3', title: 'Acciones de contención', kind: 'contencion', offset: 3, dias: 3, verifica: true, tablas: ['acciones'] },
+      // verifDias: el verificador tiene solo 3 días para revisar la contención (en los demás pasos, VERIF_DIAS)
+      { key: 'D3', short: 'F3', title: 'Acciones de contención', kind: 'contencion', offset: 3, dias: 3, verifica: true, verifDias: 3, tablas: ['acciones'] },
       { key: 'D4', short: 'F4', title: 'Causa raíz', kind: 'causa', offset: 10, dias: 7, verifica: true },
       { key: 'D5', short: 'F5', title: 'Plan de acción', kind: 'plan', offset: 24, dias: 14, verifica: true, tablas: ['correctivas', 'preventivas'], obligatorias: { correctivas: 'acción correctiva', preventivas: 'acción preventiva' } },
       // La fecha límite de la aprobación NO sale de la emisión: son APROB_DIAS después de que queda todo verificado
@@ -234,7 +235,9 @@ export function baseVerificacion(doc, def) {
   return masTardia([st?.fechaCompromiso, st?.fechaContestacion, ...filasDe(def, st).map((r) => r?.fecha)]) || hoy();
 }
 /** Fecha límite del verificador para un paso */
-export const limiteVerificacion = (doc, def) => addDays(baseVerificacion(doc, def), VERIF_DIAS);
+/** Días que tiene el verificador en este paso (contención: 3; los demás: VERIF_DIAS) */
+export const diasVerificacion = (def) => def?.verifDias ?? VERIF_DIAS;
+export const limiteVerificacion = (doc, def) => addDays(baseVerificacion(doc, def), diasVerificacion(def));
 
 /** Fecha en que quedó verificado un paso (null si no lo está) */
 function fechaVerificado(doc, def) {
