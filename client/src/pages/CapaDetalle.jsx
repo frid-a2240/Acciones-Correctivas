@@ -12,7 +12,7 @@ import {
 } from '../components/steps.jsx';
 import {
   FLOWS, capaEstado, diffDays, esResponsable, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, puedeEditar,
-  stepInfo, verifInfo, verificable, verCierre } from '../../../shared/flows.js';
+  stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
   registro: FileText, equipo: Users, w5h2: ListChecks, porques: Lightbulb, contencion: Shield, causa: Fish,
@@ -334,12 +334,30 @@ export default function CapaDetalle() {
 
       <div className="capa-grid">
         <aside className="stepper">
-          {flow.steps.map((s, i) => {
+          {(() => {
+            // ¿A quién le toca qué? El color de cada paso guía a la persona
+            const responsable = esResponsable(user, doc);
+            const primeroPorLlenar = flow.steps.find((x) => !doc.steps[x.key].done && x.kind !== 'aprobacion' && x.kind !== 'verificacion');
+            const turnoDe = (s, sst) => {
+              if (doc.cerrada) return null;
+              const res = s.verifica ? verifResultado(doc, s) : null;
+              if (responsable && res === 'Rechazado') return 'Corregir';
+              if (responsable && s.key === primeroPorLlenar?.key) return 'Te toca';
+              if (user.rol === 'verificador' && s.verifica && sst.done && res === 'Pendiente') return 'Te toca verificar';
+              if (user.rol === 'verificador' && flow.verifKey === s.key && !sst.done && doc.steps[flow.planKey].done) return 'Te toca verificar';
+              if (user.rol === 'aprobador_final' && s.kind === 'aprobacion' && !sst.done && decisionVerificacion(doc)) return 'Te toca aprobar';
+              return null;
+            };
+            return flow.steps.map((s, i) => {
             const sst = doc.steps[s.key];
             const sinFecha = s.kind === 'aprobacion' && !verCierre(user) && !sst.done;
             const info = sinFecha ? { code: 'pending', label: 'Pendiente' } : stepInfo(s, sst, today, doc.cerrada);
+            const res = s.verifica ? verifResultado(doc, s) : null;
+            // color del paso: verificado (verde), esperando verificación (ámbar), rechazado (rojo)
+            const color = res === 'Rechazado' ? 'rechazado' : sst.done ? (s.verifica && res !== 'Verificado' ? 'espera' : 'listo') : '';
+            const turno = turnoDe(s, sst);
             return (
-              <button key={s.key} className={`step-item st-${info.code} ${s.key === selKey ? 'sel' : ''}`} onClick={() => irA(s.key)}>
+              <button key={s.key} className={`step-item st-${info.code} ${color ? 'c-' + color : ''} ${turno ? 'turno' : ''} ${s.key === selKey ? 'sel' : ''}`} onClick={() => irA(s.key)}>
                 <span className="step-dot">{sst.done ? <Check size={14} strokeWidth={3} /> : i}</span>
                 <span className="step-txt">
                   <span className="step-name"><b>{s.short}</b> {s.title}</span>
@@ -351,9 +369,18 @@ export default function CapaDetalle() {
                     {s.verifica && sst.done && (() => { const vi = verifInfo(doc, s, today); return vi.label === 'Sin verificar' ? null : <span className={`chip sm s-verif s-${vi.resultado}`}>{vi.label}</span>; })()}
                   </span>
                 </span>
+                {turno && <span className={`step-turno ${turno === 'Corregir' ? 'bad' : ''}`}>{turno}</span>}
               </button>
             );
-          })}
+            });
+          })()}
+          <div className="step-guia" aria-label="Guía de colores">
+            <span><i className="g-turno" />Te toca</span>
+            <span><i className="g-espera" />Esperando verificación</span>
+            <span><i className="g-listo" />Listo y verificado</span>
+            <span><i className="g-mal" />Rechazado o vencido</span>
+            <span><i className="g-sig" />Por llenar</span>
+          </div>
         </aside>
 
         <section className="panel card">

@@ -536,3 +536,41 @@ textarea.auto-grow { field-sizing: content; min-height: 64px; }
 .atable.apilada:not(.ro) .atable-fila[data-verif="Pendiente"] { --franja: var(--teal); }
 /* celular: responsable y correo a todo lo ancho para que se lean completos */
 @container (max-width: 480px) { .atable.apilada .atable-row .cell:nth-child(2), .atable.apilada .atable-row .cell:nth-child(3) { grid-column: 1 / -1; } }
+
+/* ===================== Lista de pasos guiada por colores ===================== */
+.step-item { --pc: var(--line-2); }
+.step-item.c-listo { --pc: #22a55a; }
+.step-item.c-espera { --pc: #f0a92e; }
+.step-item.c-rechazado, .step-item.st-overdue { --pc: #e05252; }
+.step-item.turno { --pc: var(--teal); }
+.step-item.c-listo .step-dot { background: linear-gradient(140deg, #2bb866, #1c9550); border-color: #22a55a; color: #fff; box-shadow: 0 3px 8px -3px rgba(34, 165, 90, .6); }
+.step-item.c-espera .step-dot { background: linear-gradient(140deg, #f6bb4c, #e89a1c); border-color: #f0a92e; color: #fff; box-shadow: 0 3px 8px -3px rgba(232, 154, 28, .6); }
+.step-item.c-rechazado .step-dot { background: #e05252; border-color: #e05252; color: #fff; }
+.step-item.st-overdue:not(.c-listo):not(.c-espera) .step-dot { background: #fff0f0; border-color: #e05252; color: #c62828; }
+/* la línea que une los pasos toma el color del paso */
+.step-item:not(:last-child)::after { background: var(--line-2); }
+.step-item.c-listo:not(:last-child)::after { background: #22a55a; }
+.step-item.c-espera:not(:last-child)::after { background: #f0a92e; }
+/* el paso que le toca a la persona: resaltado en turquesa */
+.step-item.turno { background: linear-gradient(115deg, #e3f6f5, #ffffff 75%); border-color: #7fd6d3; box-shadow: 0 6px 16px -10px rgba(0, 145, 141, .55); }
+.step-item.turno .step-dot { background: var(--teal); border-color: var(--teal); color: #fff; animation: pulso-turno 1.8s ease-out infinite; }
+.step-item.turno.c-rechazado .step-dot { background: #e05252; border-color: #e05252; animation: none; }
+@keyframes pulso-turno { 0% { box-shadow: 0 0 0 0 rgba(0, 175, 170, .45); } 70% { box-shadow: 0 0 0 8px rgba(0, 175, 170, 0); } 100% { box-shadow: 0 0 0 0 rgba(0, 175, 170, 0); } }
+.step-turno { position: absolute; top: 9px; right: 9px; background: var(--teal); color: #fff; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; letter-spacing: .02em; }
+.step-turno.bad { background: #e05252; }
+.step-item.turno .step-txt { padding-right: 70px; }
+/* guía de colores debajo de la lista */
+.step-guia { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 8px 4px 0; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 11px; font-size: 11.5px; color: var(--muted); }
+.step-guia span { display: inline-flex; align-items: center; gap: 6px; }
+.step-guia i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.step-guia .g-turno { background: var(--teal); }
+.step-guia .g-espera { background: #f0a92e; }
+.step-guia .g-listo { background: #22a55a; }
+.step-guia .g-mal { background: #e05252; }
+.step-guia .g-sig { background: #fff; border: 2px solid var(--line-2); }
+@media (prefers-reduced-motion: reduce) { .step-item.turno .step-dot { animation: none; } }
+@media (max-width: 1100px) { .step-guia { display: none; } .step-turno { position: static; margin-left: auto; align-self: flex-start; } .step-item.turno .step-txt { padding-right: 0; } }
+/* el paso que te toca conserva su color aunque esté seleccionado; el de corregir va en rojo suave */
+.step-item.turno .step-dot:not(:has(svg)) { background: var(--teal); border-color: var(--teal); color: #fff; }
+.step-item.turno.c-rechazado .step-dot:not(:has(svg)) { background: #e05252; border-color: #e05252; }
+.step-item.turno.c-rechazado { background: linear-gradient(115deg, #fdeeee, #ffffff 75%); border-color: #f1a9a9; box-shadow: 0 6px 16px -10px rgba(224, 82, 82, .5); }
