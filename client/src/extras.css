@@ -470,3 +470,69 @@ textarea.auto-grow { field-sizing: content; min-height: 64px; }
 @container (max-width: 860px) { .atable.apilada .atable-row { grid-template-columns: 1fr 1fr !important; } }
 /* textos largos (correos) se acomodan en su celda en vez de encimarse con la siguiente */
 .cell-ro { overflow-wrap: anywhere; }
+
+/* ===================== Diseño suave: más color en el panel de cada paso ===================== */
+/* encabezado del paso con un degradado tenue de la marca */
+.panel-head { background: linear-gradient(115deg, #e8f8f7 0%, #f3f8fc 55%, #ffffff 100%); border-bottom: 1px solid #dcefee; padding: 18px 22px 16px; }
+.panel-icon { width: 46px; height: 46px; border-radius: 13px; background: linear-gradient(140deg, var(--teal) 0%, #0b8f9b 100%); color: #fff; box-shadow: 0 6px 16px -6px rgba(0, 145, 141, .55); }
+.panel-kicker { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #c9ecea; color: var(--teal-d); padding: 2px 10px; border-radius: 999px; font-size: 11.5px; margin-bottom: 5px; }
+.panel-head h2 { font-size: 21px; }
+.panel-head .saved { background: #fff; border: 1px solid var(--line); padding: 5px 11px; border-radius: 999px; }
+
+/* fechas del paso: recuadros de color suave */
+.dates-row { gap: 12px; padding: 14px 22px; background: #fbfcfe; }
+.dates-fixed, .dates-status { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 9px 14px 8px; min-width: 175px; border-top: 3px solid var(--navy); }
+.dates-fixed:nth-child(2) { border-top-color: var(--teal); }
+.dates-status { border-top-color: #8fd8d5; }
+.dates-fixed strong, .dates-fixed em { height: 30px; }
+
+/* secciones: título con ícono de color y línea fina */
+.sec-head { padding-bottom: 10px; border-bottom: 1px solid #eef2f6; margin-bottom: 14px; align-items: center; }
+.sec-icon { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(140deg, #e3f6f5, #d3efee); color: var(--teal-d); }
+.sec-head h4 { font-size: 15.5px; }
+
+/* actividades como tarjetas numeradas; la franja izquierda dice cómo va su verificación */
+.atable.apilada { border: 0; border-radius: 0; overflow: visible; display: flex; flex-direction: column; gap: 12px; }
+.atable.apilada .atable-fila { --franja: var(--teal); background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--franja); border-radius: 12px; box-shadow: 0 1px 2px rgba(36, 51, 74, .05), 0 6px 18px -10px rgba(36, 51, 74, .18); }
+.atable.apilada .atable-fila.con-detalle:nth-of-type(even) { background: #fff; }
+.atable.apilada .atable-fila[data-verif="Pendiente"] { --franja: #f0b44c; }
+.atable.apilada .atable-fila[data-verif="Verificado"] { --franja: #22a55a; }
+.atable.apilada .atable-fila[data-verif="Rechazado"] { --franja: #e05252; }
+.atable.apilada .atable-row { padding: 14px 52px 6px 16px; row-gap: 12px; }
+.atable.apilada.ro .atable-row { padding-right: 16px; }
+.atable.apilada .atable-row .cell:first-child { padding-bottom: 10px; border-bottom: 1px dashed #e3e9f0; }
+.atable.apilada .atable-row .cell:first-child .cell-ro,
+.atable.apilada .atable-row .cell:first-child textarea { font-size: 15px; font-weight: 600; color: var(--navy); }
+.atable.apilada .cell-label { display: flex; align-items: center; gap: 7px; color: #5d7088; }
+.fila-num { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--navy); color: #fff; font-size: 11.5px; font-weight: 700; letter-spacing: 0; }
+.atable.apilada .cell-ro { font-size: 14px; color: var(--text); }
+.atable.apilada .atable-detalle { padding: 4px 16px 14px; }
+.atable.apilada .atable-empty { border: 1.5px dashed var(--line-2); border-radius: 12px; background: #fbfcfe; padding: 22px; }
+.atable.apilada .btn-add { align-self: flex-start; border: 1.5px dashed #9fdcd9; border-radius: 10px; background: #f3fbfb; padding: 9px 16px; }
+.atable.apilada .btn-add:hover { background: var(--teal-l); border-color: var(--teal); }
+
+/* evidencia de cada actividad: recuadro turquesa muy suave */
+.atable.apilada .acc-evid { background: #f5fbfb; border-radius: 10px; padding: 8px 10px; }
+.atable.apilada .acc-evid-lbl { color: var(--teal-d); }
+.atable.apilada .acc-evid .files.compact { background: #fff; border-color: #cdeceb; }
+
+/* rechazos: ámbar suave (el anterior) y rojo suave (el vigente) con franja */
+.verif-motivo { border-left: 4px solid var(--bad); }
+.verif-motivo.previo { background: #fff7ea; color: #7a4b07; border-left-color: #f0b44c; }
+
+/* verificación del paso */
+.vp { background: linear-gradient(180deg, #fbfdff, #f6f9fc); border-left-width: 5px; border-radius: 12px; }
+.vp-Pendiente { border-left-color: #f0b44c; }
+
+/* lista de pasos */
+.step-item.sel { background: linear-gradient(115deg, #effaf9, #ffffff 70%); }
+.st-done .step-dot, .st-late .step-dot { background: linear-gradient(140deg, var(--teal), #0b8f9b); box-shadow: 0 3px 8px -3px rgba(0, 145, 141, .6); }
+
+@media (max-width: 760px) {
+  .dates-fixed, .dates-status { min-width: 0; flex: 1 1 140px; }
+  .atable.apilada .atable-row { padding: 12px 44px 6px 12px; }
+}
+/* mientras el responsable todavía llena el paso, las actividades van en turquesa (aún no se mandan a verificar) */
+.atable.apilada:not(.ro) .atable-fila[data-verif="Pendiente"] { --franja: var(--teal); }
+/* celular: responsable y correo a todo lo ancho para que se lean completos */
+@container (max-width: 480px) { .atable.apilada .atable-row .cell:nth-child(2), .atable.apilada .atable-row .cell:nth-child(3) { grid-column: 1 / -1; } }

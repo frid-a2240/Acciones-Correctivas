@@ -157,11 +157,11 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
         {!readOnly && <div />}
       </div>
       {rows.map((r, i) => (
-        <div className={`atable-fila ${detalle ? 'con-detalle' : ''}`} key={r.id || i}>
+        <div className={`atable-fila ${detalle ? 'con-detalle' : ''}`} key={r.id || i} data-verif={r.verificacion || undefined}>
           <div className="atable-row" style={{ gridTemplateColumns: tpl }}>
-            {columns.map((c) => (
+            {columns.map((c, ci) => (
               <div className="cell" key={c.key}>
-                <span className="cell-label">{c.label}</span>
+                <span className="cell-label">{apilada && ci === 0 && <span className="fila-num">{i + 1}</span>}{c.label}</span>
                 {input(c, r, i)}
               </div>
             ))}

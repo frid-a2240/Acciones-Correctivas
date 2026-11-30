@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalendarClock, Clock, Fish, Lightbulb, Mail, Paperclip, ShieldCheck, Wand2 } from 'lucide-react';
+import { CalendarClock, Clock, Fish, Lightbulb, ListChecks, Mail, MessageCircleQuestion, Paperclip, ShieldAlert, ShieldCheck, Users, Wand2, Wrench } from 'lucide-react';
 import { useApp } from '../ctx.js';
 import {
   CLASIFICACIONES, FLOWS, FUENTES, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, diasVerificacion, addDays, clasificacionesDe, decisionVerificacion,
@@ -121,7 +121,7 @@ export function W5H2Fields({ data, set }) {
 export function EquipoStep({ data, set }) {
   return (
     <>
-      <Seccion title="Equipo multidisciplinario" desc="¿Quiénes participan en la solución?">
+      <Seccion icon={Users} title="Equipo multidisciplinario" desc="¿Quiénes participan en la solución?">
         <ActionTable
           rows={data.equipo || []}
           onChange={(v) => set({ ...data, equipo: v })}
@@ -135,7 +135,7 @@ export function EquipoStep({ data, set }) {
           ]}
         />
       </Seccion>
-      <Seccion title="5W + 2H" desc="Responde lo que aplique; no es obligatorio llenar todo. El resumen de tus respuestas pasa en automático a F4 · Problema a analizar.">
+      <Seccion icon={MessageCircleQuestion} title="5W + 2H" desc="Responde lo que aplique; no es obligatorio llenar todo. El resumen de tus respuestas pasa en automático a F4 · Problema a analizar.">
         <W5H2Fields data={data} set={set} />
       </Seccion>
     </>
@@ -208,6 +208,7 @@ export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, le
   return (
     <>
       <Seccion
+        icon={ShieldAlert}
         title="Acciones de contención"
         desc={`Acciones inmediatas para contener el problema. Cada actividad lleva su propia evidencia. La verificación la marca ${verificadores}.`}
       >
@@ -339,10 +340,10 @@ export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado }
   const props = { readOnly, canVerify, onVerificar, legado };
   return (
     <>
-      <Seccion title="Acciones correctivas" desc={`Acciones para eliminar la causa raíz. Cada actividad lleva su propia evidencia. Si una acción tiene fecha posterior a la fecha límite, la fecha límite de este paso se recorre a esa fecha. La verificación la marca ${verificadores}.`}>
+      <Seccion icon={Wrench} title="Acciones correctivas" desc={`Acciones para eliminar la causa raíz. Cada actividad lleva su propia evidencia. Si una acción tiene fecha posterior a la fecha límite, la fecha límite de este paso se recorre a esa fecha. La verificación la marca ${verificadores}.`}>
         <TablaActividades {...props} que="acción correctiva" rows={data.correctivas} onChange={(v) => set({ ...data, correctivas: v })} />
       </Seccion>
-      <Seccion title="Acciones preventivas (evitar que se repita)">
+      <Seccion icon={ShieldCheck} title="Acciones preventivas (evitar que se repita)">
         <TablaActividades {...props} que="acción preventiva" rows={data.preventivas} onChange={(v) => set({ ...data, preventivas: v })} empty={readOnly ? 'Sin acciones preventivas.' : undefined} />
       </Seccion>
       <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
@@ -354,7 +355,7 @@ export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado }
 export function TratamientoStep({ data, set }) {
   return (
     <>
-      <Seccion title="Acciones de tratamiento">
+      <Seccion icon={ListChecks} title="Acciones de tratamiento">
         <ActionTable
           rows={data.acciones || []}
           onChange={(v) => set({ ...data, acciones: v })}
