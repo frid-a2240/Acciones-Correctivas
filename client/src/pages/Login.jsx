@@ -28,8 +28,8 @@ function Marco({ shake, children }) {
     <div className="ls-root">
       <div className="ls-right">
         {/* Fondo difuminado de la misma foto: rellena el espacio sobrante para que la foto se vea completa */}
-        <img src={ruta('/acciones-correctivas.jpg')} alt="" aria-hidden="true" className="ls-photo-fondo" />
-        <img src={ruta('/acciones-correctivas.jpg')} alt="Equipo ISP en reunión" className="ls-photo" />
+        <img src={ruta('/login-equipo.jpg')} alt="" aria-hidden="true" className="ls-photo-fondo" />
+        <img src={ruta('/login-equipo.jpg')} alt="Equipo ISP" className="ls-photo" />
       </div>
       <div className={`ls-left${shake ? ' shake' : ''}`}>
         <div className="ls-inner">
