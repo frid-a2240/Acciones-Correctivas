@@ -25,7 +25,8 @@ export const FLOWS = {
       { key: 'D1', short: 'F1-F2', title: 'Equipo y descripción del problema', kind: 'equipo', offset: 3, dias: 3, verifica: true },
       // verifDias: el verificador tiene solo 3 días para revisar la contención (en los demás pasos, VERIF_DIAS)
       { key: 'D3', short: 'F3', title: 'Acciones de contención', kind: 'contencion', offset: 3, dias: 3, verifica: true, verifDias: 3, tablas: ['acciones'] },
-      { key: 'D4', short: 'F4', title: 'Causa raíz', kind: 'causa', offset: 10, dias: 7, verifica: true },
+      // problema: de qué paso sale el resumen 5W+2H del «Problema a analizar»
+      { key: 'D4', short: 'F4', title: 'Causa raíz', kind: 'causa', offset: 10, dias: 7, verifica: true, problema: 'D1' },
       { key: 'D5', short: 'F5', title: 'Plan de acción', kind: 'plan', offset: 24, dias: 14, verifica: true, tablas: ['correctivas', 'preventivas'], obligatorias: { correctivas: 'acción correctiva', preventivas: 'acción preventiva' } },
       // La fecha límite de la aprobación NO sale de la emisión: son APROB_DIAS después de que queda todo verificado
       { key: 'D8', short: 'Cierre', title: 'Aprobación y cierre', kind: 'aprobacion', offset: 38, dias: 2 },
@@ -35,24 +36,26 @@ export const FLOWS = {
     key: 'W5H2',
     label: '5W+2H',
     nombre: 'Reporte de No Conformidad / Observación / Oportunidad de Mejora',
-    descripcion: 'Análisis rápido 5W+2H con 5 porqués, acciones de tratamiento, verificación y cierre.',
+    descripcion: 'Análisis rápido 5W+2H con 5 porqués y acciones de tratamiento. Cada paso se verifica al completarse; al final se aprueba y cierra.',
     prefijo: '5W2H',
+    // 28 días en total: F4 vence a los 14, el verificador tiene VERIF_DIAS (12) y la aprobación APROB_DIAS (2)
     totalDias: 28,
     planKey: 'F4',
-    verifKey: 'F5',
+    verifKey: null, // igual que la CAPA: cada paso se verifica al completarse (ya no hay paso F5 · Verificación)
     aprobKey: 'CIERRE',
     steps: [
       { key: 'F1', short: 'F1', title: 'Registro', kind: 'registro', offset: 0 },
-      { key: 'F2', short: 'F2', title: 'Análisis 5W+2H', kind: 'w5h2', offset: 7, dias: 7 },
-      { key: 'F3', short: 'F3', title: '5 porqués', kind: 'porques', offset: 14, dias: 7 },
-      { key: 'F4', short: 'F4', title: 'Acciones de tratamiento', kind: 'tratamiento', offset: 14, dias: 7 },
-      { key: 'F5', short: 'F5', title: 'Verificación', kind: 'verificacion', offset: 28, dias: 14 },
-      { key: 'CIERRE', short: 'Cierre', title: 'Aprobación y cierre', kind: 'aprobacion', offset: 28 },
+      { key: 'F2', short: 'F2', title: 'Análisis 5W+2H', kind: 'w5h2', offset: 7, dias: 7, verifica: true },
+      { key: 'F3', short: 'F3', title: '5 porqués y causa raíz', kind: 'porques', offset: 14, dias: 7, verifica: true, problema: 'F2' },
+      { key: 'F4', short: 'F4', title: 'Acciones de tratamiento', kind: 'tratamiento', offset: 14, dias: 7, verifica: true, tablas: ['acciones'], obligatorias: { acciones: 'acción de tratamiento' } },
+      { key: 'CIERRE', short: 'Cierre', title: 'Aprobación y cierre', kind: 'aprobacion', offset: 28, dias: 2 },
     ],
   },
 };
 
 export const FUENTES = ['Interna', 'Externa'];
+/** Fuentes permitidas por tipo: el 5W+2H solo es interno */
+export const fuentesDe = (tipo) => (tipo === 'W5H2' ? ['Interna'] : FUENTES);
 // Clasificaciones permitidas según el tipo. Un grupo se muestra como subtítulo en la lista.
 export const AUDITORIA = 'Hallazgo de auditoría';
 export const CLASIFICACIONES = {
@@ -115,7 +118,8 @@ export const PREGUNTAS_5W2H = [
   ['cuanto', '¿Cuánto?', 'Ej. 3 registros faltantes en una semana', 'Cuánto: cantidad, magnitud, frecuencia o costo del problema'],
 ];
 
-// ---------- Problema a analizar (D4): resumen automático de las respuestas 5W+2H de D1-D2 ----------
+// ---------- Problema a analizar: resumen automático de las respuestas 5W+2H ----------
+// CAPA: F1-F2 (D1) → F4 · Causa raíz (D4).  5W+2H: F2 → F3 · 5 porqués y causa raíz.
 /** Resumen de las respuestas 5W+2H: una línea por pregunta contestada ("Qué: …") */
 export function resumen5W2H(data = {}) {
   return PREGUNTAS_5W2H
@@ -124,15 +128,22 @@ export function resumen5W2H(data = {}) {
     .map(([l, v]) => `${l}: ${v}`)
     .join('\n');
 }
-/** ¿El problema de D4 lo ajustaron a mano? (entonces ya no se toma de D1-D2) */
-export const problemaManual = (d4 = {}) => d4.problemaAuto === false || (d4.problemaAuto === undefined && !!d4.problema);
+/** Paso que lleva el «Problema a analizar» (CAPA: D4 · 5W+2H: F3) */
+export const pasoProblema = (doc) => FLOWS[doc?.tipo]?.steps.find((s) => s.problema) || null;
+/** Paso de donde sale el resumen 5W+2H (CAPA: D1 · 5W+2H: F2) */
+export const pasoFuenteProblema = (doc) => FLOWS[doc?.tipo]?.steps.find((s) => s.key === pasoProblema(doc)?.problema) || null;
+/** ¿El problema lo ajustaron a mano? (entonces ya no se toma del resumen 5W+2H) */
+export const problemaManual = (data = {}) => data.problemaAuto === false || (data.problemaAuto === undefined && !!data.problema);
 /** Texto automático: el resumen 5W+2H (o la descripción detallada de las CAPAs anteriores a este cambio) */
-export const problemaAuto = (doc) => resumen5W2H(doc?.steps?.D1?.data) || doc?.steps?.D1?.data?.descripcionDetallada || '';
-/** Texto del problema a mostrar en D4 */
-export function problemaD4(doc) {
-  const d4 = doc?.steps?.D4?.data || {};
-  if (problemaManual(d4)) return d4.problema;
-  return problemaAuto(doc) || d4.problema || '';
+export const problemaAuto = (doc) => {
+  const src = doc?.steps?.[pasoProblema(doc)?.problema]?.data;
+  return resumen5W2H(src) || src?.descripcionDetallada || '';
+};
+/** Texto del «Problema a analizar» */
+export function problemaAnalizar(doc) {
+  const data = doc?.steps?.[pasoProblema(doc)?.key]?.data || {};
+  if (problemaManual(data)) return data.problema;
+  return problemaAuto(doc) || data.problema || '';
 }
 
 export const HEADER_FIELDS = [
@@ -185,6 +196,7 @@ export function nuevoDoc(tipo, header = {}, creadoPor = '') {
     descripcion: '', evidencias: [],
   };
   for (const k of HEADER_FIELDS) if (header[k] !== undefined && header[k] !== null && header[k] !== '') h[k] = header[k];
+  if (!fuentesDe(tipo).includes(h.fuente)) h.fuente = 'Interna';
   const steps = {};
   for (const s of flow.steps) {
     steps[s.key] = { done: false, fechaCompromiso: null, fechaContestacion: null, completadoPor: null, manual: false, data: {} };
@@ -211,7 +223,7 @@ export function recalc(doc) {
   for (const s of flow.steps) {
     const st = doc.steps[s.key];
     st.fechaCompromiso = addDays(em, s.offset);
-    // CAPA · Plan de acción: si el colaborador pone una acción con fecha posterior (ej. espera de material),
+    // Plan de acción (CAPA F5 / 5W+2H F4): si el colaborador pone una acción con fecha posterior (ej. espera de material),
     // la fecha límite del paso se recorre a esa fecha y no sale vencido
     if (!flow.verifKey && s.key === flow.planKey) st.fechaCompromiso = masTardia([st.fechaCompromiso, ...filasDe(s, st).map((r) => r?.fecha)]);
     st.manual = false;

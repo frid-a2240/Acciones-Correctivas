@@ -5,13 +5,13 @@ import {
   Lock, RotateCcw, Shield, ShieldCheck, Trash2, TriangleAlert, Users,
 } from 'lucide-react';
 import { api } from '../api.js';
-import { useApp, puedeAprobar, puedeVerificar } from '../ctx.js';
+import { useApp, puedeAprobar } from '../ctx.js';
 import { EstadoPill, Modal, StatusChip } from '../components/ui.jsx';
 import {
-  AprobacionStep, CausaStep, CincoPorques, ContencionStep, EquipoStep, PlanStep, RegistroForm, TratamientoStep, VerificacionPaso, VerificacionStep, W5H2Fields,
+  AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, capaEstado, diffDays, esResponsable, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, puedeEditar,
+  FLOWS, capaEstado, diffDays, esResponsable, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -70,12 +70,46 @@ export default function CapaDetalle() {
   }, [celebra]);
   const pend = useRef({});
   const hdrPatch = useRef({});
+  const ocupado = useRef(0); // guardados / acciones en curso
+  const visto = useRef(''); // la última versión completa que llegó del servidor
+  const histN = useRef(0);
   const today = hoy();
+
+  /** Pone la versión del servidor en pantalla y recuerda cuál es */
+  const ponerDoc = useCallback((d) => {
+    visto.current = JSON.stringify(d);
+    histN.current = (d.historial || []).length;
+    setDoc(d);
+  }, []);
 
   useEffect(() => {
     setDoc(null);
-    api(`/capas/${id}`).then(setDoc).catch((e) => setError(e.message));
-  }, [id]);
+    visto.current = '';
+    api(`/capas/${id}`).then(ponerDoc).catch((e) => setError(e.message));
+  }, [id, ponerDoc]);
+
+  // Se actualiza sola: si alguien más verifica, rechaza, aprueba o llena algo, aparece sin recargar la página.
+  // No se toca mientras hay algo tuyo sin guardar.
+  useEffect(() => {
+    let vivo = true;
+    const libre = () => !Object.keys(pend.current).length && !ocupado.current;
+    const revisar = async () => {
+      if (document.hidden || !visto.current || !libre()) return;
+      let srv;
+      try { srv = await api(`/capas/${id}`, { auto: true }); } catch { return; }
+      if (!vivo || !libre()) return;
+      const json = JSON.stringify(srv);
+      if (json === visto.current) return;
+      const nuevos = (srv.historial || []).slice(histN.current).filter((h) => h.usuario !== user.nombre);
+      ponerDoc(srv);
+      const u = nuevos[nuevos.length - 1];
+      if (u) notify(`Actualizado: ${u.usuario} ${u.accion.charAt(0).toLowerCase() + u.accion.slice(1)}`);
+    };
+    const t = setInterval(revisar, 15000);
+    const alVolver = () => { if (!document.hidden) revisar(); };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => { vivo = false; clearInterval(t); document.removeEventListener('visibilitychange', alVolver); };
+  }, [id, user.nombre, notify, ponerDoc]);
 
   // ---------- autoguardado ----------
   const run = useCallback(async (canal) => {
@@ -83,12 +117,15 @@ export default function CapaDetalle() {
     if (!p) return;
     delete pend.current[canal];
     clearTimeout(p.t);
+    ocupado.current += 1;
     try {
       await p.fn();
       if (!Object.keys(pend.current).length) setSaving('saved');
     } catch (e) {
       setSaving('error');
       notify(e.message, 'err');
+    } finally {
+      ocupado.current -= 1;
     }
   }, [notify]);
 
@@ -156,12 +193,13 @@ export default function CapaDetalle() {
 
   const accion = async (fn, msg) => {
     await flush();
+    ocupado.current += 1;
     try {
       const d = await fn();
-      setDoc(d);
+      ponerDoc(d);
       if (msg) notify(msg);
       return d;
-    } catch (e) { notify(e.message, 'err'); return null; }
+    } catch (e) { notify(e.message, 'err'); return null; } finally { ocupado.current -= 1; }
   };
 
   const completar = async () => {
@@ -183,10 +221,6 @@ export default function CapaDetalle() {
     if (!window.confirm(msg)) return;
     accion(() => api(`/capas/${id}/steps/${selKey}/reopen`, { method: 'POST' }), doc.cerrada ? `${doc.folio} reabierta` : 'Paso reabierto');
   };
-  const verificar = (resultado, comentario) => accion(
-    () => api(`/capas/${id}/verificar`, { method: 'POST', body: { resultado, comentario } }),
-    resultado === 'aprobado' ? '✓ Verificación aprobada · se notificó a los aprobadores' : 'Plan rechazado · se notificó al responsable',
-  ).then((d) => { if (d && resultado === 'aprobado') irA(flow.aprobKey); });
   const aprobar = (decision, comentario) => accion(
     () => api(`/capas/${id}/aprobar`, { method: 'POST', body: { decision, comentario } }),
     decision === 'aprobada' ? `✓ ${flow.label} aprobada y cerrada` : `${flow.label} rechazada · se notificó al equipo`,
@@ -219,13 +253,12 @@ export default function CapaDetalle() {
   switch (def.kind) {
     case 'registro': cuerpo = <RegistroForm h={doc.header} set={setHeader} tipo={doc.tipo} />; break;
     case 'equipo': cuerpo = <EquipoStep data={data} set={setData} />; break;
-    case 'w5h2': cuerpo = <W5H2Fields data={data} set={setData} />; break;
-    case 'porques': cuerpo = <CincoPorques data={data} set={setData} />; break;
+    case 'w5h2': cuerpo = <W5H2Step data={data} set={setData} />; break;
+    case 'porques': cuerpo = <PorquesStep data={data} set={setData} doc={doc} editable={puedeEditar(user, doc, def)} />; break;
     case 'contencion': cuerpo = <ContencionStep data={data} set={setData} {...propsVerif} />; break;
     case 'causa': cuerpo = <CausaStep data={data} set={setData} doc={doc} editable={puedeEditar(user, doc, def)} />; break;
     case 'plan': cuerpo = <PlanStep data={data} set={setData} {...propsVerif} />; break;
-    case 'tratamiento': cuerpo = <TratamientoStep data={data} set={setData} />; break;
-    case 'verificacion': cuerpo = <VerificacionStep doc={doc} flow={flow} st={st} data={data} set={setData} canVerify={puedeVerificar(user)} onVerify={verificar} />; break;
+    case 'tratamiento': cuerpo = <TratamientoStep data={data} set={setData} {...propsVerif} />; break;
     case 'aprobacion': cuerpo = <AprobacionStep doc={doc} flow={flow} st={st} canApprove={puedeAprobar(user)} onApprove={aprobar} />; break;
     default: cuerpo = null;
   }
@@ -323,9 +356,11 @@ export default function CapaDetalle() {
               {user.rol === 'participante'
                 ? `Las fases las llena el responsable: ${doc.header.responsable || 'sin asignar'}.`
                 : user.rol === 'verificador'
-                ? (flow.verifKey
-                  ? `Lo único que llenas aquí es el paso ${flow.steps.find((x) => x.key === flow.verifKey).short} · Verificación.`
-                  : 'Lo único que llenas aquí es la verificación de cada paso completado (F1-F2 a F5) y, en F5, su evidencia.')
+                ? (() => {
+                  const vs = pasosVerificables(doc);
+                  const plan = flow.steps.find((x) => x.key === flow.planKey).short;
+                  return `Lo único que llenas aquí es la verificación de cada paso completado (${vs[0].short} a ${vs[vs.length - 1].short}) y, en ${plan}, su evidencia.`;
+                })()
                 : `Lo único que haces aquí es aprobar o rechazar en el paso ${flow.steps.find((s) => s.key === flow.aprobKey).short}.`}
             </span>
           </div>
@@ -341,11 +376,10 @@ export default function CapaDetalle() {
             const turnoDe = (s, sst) => {
               if (doc.cerrada) return null;
               const res = s.verifica ? verifResultado(doc, s) : null;
-              if (responsable && res === 'Rechazado') return 'Corregir';
-              if (responsable && s.key === primeroPorLlenar?.key) return 'Te toca';
-              if (user.rol === 'verificador' && s.verifica && sst.done && res === 'Pendiente') return 'Te toca verificar';
-              if (user.rol === 'verificador' && flow.verifKey === s.key && !sst.done && doc.steps[flow.planKey].done) return 'Te toca verificar';
-              if (user.rol === 'aprobador_final' && s.kind === 'aprobacion' && !sst.done && decisionVerificacion(doc)) return 'Te toca aprobar';
+              if (responsable && res === 'Rechazado') return 'Requiere corrección';
+              if (responsable && s.key === primeroPorLlenar?.key) return 'Requiere tu atención';
+              if (user.rol === 'verificador' && s.verifica && sst.done && res === 'Pendiente') return 'Requiere tu verificación';
+              if (user.rol === 'aprobador_final' && s.kind === 'aprobacion' && !sst.done && decisionVerificacion(doc)) return 'Requiere tu aprobación';
               return null;
             };
             return flow.steps.map((s, i) => {
@@ -367,15 +401,15 @@ export default function CapaDetalle() {
                   <span className="step-chips">
                     <StatusChip info={info} small />
                     {s.verifica && sst.done && (() => { const vi = verifInfo(doc, s, today); return vi.label === 'Sin verificar' ? null : <span className={`chip sm s-verif s-${vi.resultado}`}>{vi.label}</span>; })()}
+                    {turno && <span className={`step-turno ${turno === 'Requiere corrección' ? 'bad' : ''}`}>{turno}</span>}
                   </span>
                 </span>
-                {turno && <span className={`step-turno ${turno === 'Corregir' ? 'bad' : ''}`}>{turno}</span>}
               </button>
             );
             });
           })()}
           <div className="step-guia" aria-label="Guía de colores">
-            <span><i className="g-turno" />Te toca</span>
+            <span><i className="g-turno" />Requiere tu atención</span>
             <span><i className="g-espera" />Esperando verificación</span>
             <span><i className="g-listo" />Listo y verificado</span>
             <span><i className="g-mal" />Rechazado o vencido</span>

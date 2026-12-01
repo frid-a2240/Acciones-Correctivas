@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, problemaD4 } from '../shared/flows.js';
+import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, problemaAnalizar } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -130,11 +130,25 @@ export async function normalizarDocs() {
     if (doc.tipo === 'CAPA' && /^No conformidad (mayor|menor)$/i.test(h.clasificacion || '')) {
       h.clasificacion = `${AUDITORIA} · No conformidad ${h.clasificacion.split(' ').pop().toLowerCase()}`;
     }
-    // 5W+2H: se agregó F3 · 5 porqués. Lo que era F3 (tratamiento) pasa a F4 y lo que era F4 (verificación) a F5.
-    if (doc.tipo === 'W5H2' && FLOWS.W5H2.verifKey === 'F5' && doc.steps && !doc.steps.F5) {
-      doc.steps.F5 = doc.steps.F4;
-      doc.steps.F4 = doc.steps.F3;
-      doc.steps.F3 = { done: false, fechaCompromiso: null, fechaContestacion: null, completadoPor: null, manual: false, data: {} };
+    // 5W+2H: ya no existe F5 · Verificación; ahora cada paso (F2 a F4) se verifica al completarse, como en la CAPA.
+    // Lo que tenía F5 se guarda aparte (legadoF5). Si ya estaba verificado, se conserva esa verificación.
+    if (doc.tipo === 'W5H2' && doc.steps?.F5) {
+      const f5 = doc.steps.F5;
+      doc.legadoF5 = f5;
+      delete doc.steps.F5;
+      const dec = f5.done && f5.decision?.resultado === 'aprobado' ? f5.decision : null;
+      if (dec && !doc.verificacion) doc.verificacion = { ...dec, responsable: dec.responsable || h.responsable || '', legado: true };
+      for (const a of Array.isArray(doc.steps.F4?.data?.acciones) ? doc.steps.F4.data.acciones : []) {
+        if (!a || typeof a !== 'object' || a.verificacion) continue;
+        Object.assign(a, dec ? { verificacion: 'Verificado', verificadoPor: dec.por, verificadoFecha: dec.fecha } : { verificacion: 'Pendiente' });
+      }
+      // Ya verificado con F5: sus pasos quedan verificados con esa misma decisión
+      if (dec) {
+        for (const k of ['F2', 'F3', 'F4']) {
+          const st = doc.steps[k];
+          if (st?.done && !st.verificacion) st.verificacion = { resultado: 'Verificado', comentario: 'Verificado con el paso F5 anterior', por: dec.por, fecha: dec.fecha };
+        }
+      }
     }
     // Cada actividad lleva su id; en D3 y D5 también su verificación (la marca el verificador)
     for (const st of Object.values(doc.steps || {})) {
@@ -162,10 +176,11 @@ export async function normalizarDocs() {
         doc.verifMigrada = true;
       }
     }
-    // F4 ya completado: el problema a analizar queda fijo (antes se seguía tomando en vivo de F1-F2)
-    const d4 = doc.steps.D4;
-    if (doc.tipo === 'CAPA' && d4?.done && d4.data?.problemaAuto !== false) {
-      d4.data = { ...d4.data, problema: problemaD4(doc), problemaAuto: false };
+    // Paso del problema a analizar ya completado (CAPA F4 / 5W+2H F3): queda fijo (ya no se toma en vivo del 5W+2H)
+    const defProb = FLOWS[doc.tipo]?.steps.find((s) => s.problema);
+    const sp = defProb && doc.steps[defProb.key];
+    if (sp?.done && sp.data?.problemaAuto !== false) {
+      sp.data = { ...sp.data, problema: problemaAnalizar(doc), problemaAuto: false };
     }
     recalc(doc);
     if (JSON.stringify(doc) !== antes) await saveCapa(doc);

@@ -11,8 +11,8 @@ import {
 } from './db.js';
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
-  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, problemaD4,
-  clasificacionesDe, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
+  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, problemaAnalizar,
+  clasificacionesDe, fuentesDe, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -104,8 +104,10 @@ async function auth(req, res, next) {
     if (token) await q('DELETE FROM sessions WHERE token = $1', [token]);
     return fail(res, 401, 'Tu sesión se cerró por seguridad. Vuelve a entrar.');
   }
-  // La campanita consulta sola cada 30 s: eso no cuenta como actividad (si no, la sesión nunca vencería)
-  if (!(req.method === 'GET' && req.path === '/api/notifications')) {
+  // La campanita y las pantallas se actualizan solas cada pocos segundos: eso no cuenta como actividad
+  // (si no, la sesión nunca vencería con la pestaña abierta)
+  const automatica = req.method === 'GET' && (req.path === '/api/notifications' || req.get('x-actualizacion') === 'auto');
+  if (!automatica) {
     await q("UPDATE sessions SET ultimo_uso = NOW() WHERE token = $1 AND ultimo_uso < NOW() - interval '1 minute'", [token]);
   }
   req.user = pub(u);
@@ -159,6 +161,9 @@ function editaRegistro(req, res, next) {
 
 /** Valida clasificación (según el tipo) y que la emisión no sea una fecha futura */
 function validaHeader(tipo, b) {
+  if ('fuente' in b && b.fuente && !fuentesDe(tipo).includes(b.fuente)) {
+    return `Fuente no válida para ${FLOWS[tipo].label}: solo ${fuentesDe(tipo).join(' o ')}.`;
+  }
   if ('clasificacion' in b && b.clasificacion && !clasificacionesDe(tipo).includes(b.clasificacion)) {
     return `Clasificación no válida para ${FLOWS[tipo].label}. Opciones: ${clasificacionesDe(tipo).join(', ')}.`;
   }
@@ -486,7 +491,15 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
     const data = { ...b.data };
     // La verificación de cada actividad solo la cambia el verificador (rutas de abajo):
     // aquí se conserva lo que ya estaba guardado, aunque el responsable edite la tabla.
-    for (const t of def.tablas || []) if (t in data) data[t] = conservarVerificacion(Array.isArray(data[t]) ? data[t] : [], st.data?.[t]);
+    for (const t of def.tablas || []) {
+      if (!(t in data)) continue;
+      const previas = Array.isArray(st.data?.[t]) ? st.data[t] : [];
+      data[t] = conservarVerificacion(Array.isArray(data[t]) ? data[t] : [], previas);
+      const quedan = new Set(data[t].map((a) => a.id));
+      for (const a of previas) {
+        if (a?.verificacion === 'Rechazado' && !quedan.has(a.id)) log(doc, req.user, `Eliminó la actividad rechazada «${a.actividad || 'sin nombre'}» (${def.short})`, a.verifComentario);
+      }
+    }
     st.data = { ...st.data, ...data };
   }
   // Las fechas límite y de contestación NO se aceptan del usuario: las calcula / registra el servidor.
@@ -495,7 +508,7 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
 });
 
 const CAMPOS_VERIF = ['verificacion', 'verifComentario', 'verificadoPor', 'verificadoFecha', 'rechazoPrevio'];
-/** Conserva la verificación de cada fila. Una Verificada no se puede cambiar ni quitar; una Rechazada se corrige, pero no se quita. */
+/** Conserva la verificación de cada fila. Una Verificada no se puede cambiar ni quitar; una Rechazada se puede corregir o eliminar. */
 function conservarVerificacion(nuevas, previas) {
   const prev = (Array.isArray(previas) ? previas : []).filter((a) => a?.id);
   const porId = new Map(prev.map((a) => [a.id, a]));
@@ -511,7 +524,7 @@ function conservarVerificacion(nuevas, previas) {
     if (!a.verificacion) a.verificacion = 'Pendiente';
     out.push(a);
   }
-  for (const p of prev) if (['Verificado', 'Rechazado'].includes(p.verificacion) && !vistos.has(p.id)) out.push(p);
+  for (const p of prev) if (p.verificacion === 'Verificado' && !vistos.has(p.id)) out.push(p);
   return out;
 }
 
@@ -536,18 +549,19 @@ function ponerVerificacion(req, resultado, comentario = '') {
 }
 
 /** Cuando ya quedó todo verificado: firma del verificador y del responsable, y aviso a los aprobadores */
-async function revisarTodoVerificado(req) {
+async function revisarTodoVerificado(req, verificador = req.user) {
   const { doc } = req;
   if (doc.verificacion || !todoVerificado(doc)) return;
-  doc.verificacion = { resultado: 'aprobado', comentario: '', por: req.user.nombre, fecha: hoy(), firma: req.user.firma || null, responsable: doc.header.responsable || '' };
-  log(doc, req.user, 'Verificó todos los pasos de la CAPA');
+  const flow = flowOf(doc);
+  doc.verificacion = { resultado: 'aprobado', comentario: '', por: verificador.nombre, fecha: hoy(), firma: verificador.firma || null, responsable: doc.header.responsable || '' };
+  log(doc, verificador, `Verificó todos los pasos de la ${flow.label}`);
   await avisar({
     para: await correosRol('aprobador_final'),
     titulo: `${doc.folio} · Verificada, pendiente de tu aprobación`,
-    mensaje: `${req.user.nombre} verificó todos los pasos de la ${doc.folio}. Ya puedes aprobar o rechazar la CAPA.`,
+    mensaje: `${verificador.nombre} verificó todos los pasos de la ${doc.folio}. Ya puedes aprobar o rechazar la ${flow.label}.`,
     doc,
   });
-  await avisar({ para: [doc.header.responsableCorreo], titulo: `${doc.folio} · Verificada`, mensaje: `${req.user.nombre} verificó todos los pasos. Ahora está en aprobación final.`, doc });
+  await avisar({ para: [doc.header.responsableCorreo], titulo: `${doc.folio} · Verificada`, mensaje: `${verificador.nombre} verificó todos los pasos. Ahora está en aprobación final.`, doc });
 }
 
 async function avisarRechazo(req, que, comentario, correos = []) {
@@ -650,7 +664,17 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
     if (st.verificacion?.resultado === 'Rechazado') st.rechazoPrevio = st.verificacion;
     st.verificacion = null;
     if (def.key === flow.planKey) doc.rechazo = null;
-    await avisar({
+    const filas = filasDe(def, st);
+    const yaVerificado = filas.length > 0 && filas.every((a) => a.verificacion === 'Verificado');
+    if (yaVerificado) {
+      // Se eliminó la actividad rechazada y las que quedan ya estaban verificadas: no hay nada más que revisar
+      const ultima = [...filas].sort((a, b) => String(a.verificadoFecha).localeCompare(String(b.verificadoFecha))).pop();
+      const verificador = (ultima.verificadoPor && await one('SELECT * FROM users WHERE nombre = $1 AND rol = $2', [ultima.verificadoPor, 'verificador'])) || { nombre: ultima.verificadoPor || 'Verificador', firma: null };
+      st.verificacion = { resultado: 'Verificado', comentario: '', por: verificador.nombre, fecha: hoy() };
+      log(doc, { nombre: 'Sistema' }, `${def.short} quedó verificado: las actividades que quedan ya estaban verificadas`);
+      await revisarTodoVerificado(req, verificador);
+    }
+    if (!yaVerificado) await avisar({
       para: await correosRol('verificador'),
       titulo: `${doc.folio} · ${def.short} por verificar`,
       mensaje: `${req.user.nombre} ${corregido ? 'corrigió y volvió a completar' : 'completó'} ${def.short} · ${def.title} de la ${doc.folio}. Tu fecha límite para verificarlo es ${fmtFecha(limiteVerificacion(doc, def))}.`,
@@ -658,8 +682,8 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
     });
   }
 
-  // F4: el «Problema / No conformidad a analizar» queda fijo al completar el paso (ya no cambia aunque cambie F1-F2)
-  if (def.kind === 'causa') st.data = { ...st.data, problema: problemaD4(doc), problemaAuto: false };
+  // El «Problema a analizar» (CAPA F4 / 5W+2H F3) queda fijo al completar el paso (ya no cambia aunque cambie el 5W+2H)
+  if (def.problema) st.data = { ...st.data, problema: problemaAnalizar(doc), problemaAuto: false };
 
   if (def.kind === 'contencion' || def.kind === 'tratamiento') {
     const acciones = st.data?.acciones || [];
@@ -669,9 +693,7 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
       titulo: `${doc.folio} · Se completaron las ${nombre}`,
       mensaje: `${req.user.nombre} completó las ${nombre} de la ${doc.folio} el ${fmtFecha(st.fechaContestacion)}. Estas son las acciones y sus responsables:`,
       doc,
-      extra: def.kind === 'contencion'
-        ? tablaAcciones(acciones.map((a) => ({ ...a, fecha: fmtFecha(a.fecha), estatus: a.verificacion || 'Pendiente' })), 'Verificación')
-        : tablaAcciones(acciones.map((a) => ({ ...a, fecha: fmtFecha(a.fecha) }))),
+      extra: tablaAcciones(acciones.map((a) => ({ ...a, fecha: fmtFecha(a.fecha), estatus: a.verificacion === 'Pendiente' || !a.verificacion ? 'Por verificar' : a.verificacion })), 'Verificación'),
     });
   }
   if (def.key === flow.planKey && flow.verifKey) {
@@ -712,46 +734,6 @@ app.post('/api/capas/:id/steps/:key/reopen', auth, withCapa, withStep, async (re
   if (def.kind === 'aprobacion') { doc.cerrada = false; doc.fechaCierreReal = null; }
   if (def.verifica) reiniciarVerificacion(doc, def);
   log(doc, req.user, eraCerrada ? 'Reabrió la CAPA cerrada (administrador)' : `Reabrió ${def.short} · ${def.title}`);
-  await saveCapa(doc);
-  res.json(doc);
-});
-
-app.post('/api/capas/:id/verificar', auth, roles('verificador', 'admin'), withCapa, noCerrada, async (req, res) => {
-  const doc = req.doc;
-  const flow = flowOf(doc);
-  if (!flow.verifKey) return fail(res, 400, 'En la CAPA cada paso se verifica por separado.');
-  const { resultado, comentario = '' } = req.body || {};
-  if (!['aprobado', 'rechazado'].includes(resultado)) return fail(res, 400, 'Resultado no válido.');
-  if (resultado === 'rechazado' && !comentario.trim()) return fail(res, 400, 'Escribe el motivo del rechazo.');
-  const st = doc.steps[flow.verifKey];
-  st.decision = { resultado, comentario: comentario.trim(), por: req.user.nombre, fecha: hoy(), firma: resultado === 'aprobado' ? req.user.firma : null, responsable: doc.header.responsable || '' };
-  if (resultado === 'aprobado') {
-    st.done = true;
-    st.fechaContestacion = st.decision.fecha;
-    st.completadoPor = req.user.nombre;
-    doc.rechazo = null;
-    log(doc, req.user, 'Verificó y aprobó el plan de acción', comentario);
-    await avisar({
-      para: await correosRol('aprobador_final'),
-      titulo: `${doc.folio} · Verificada, pendiente de tu aprobación`,
-      mensaje: `${req.user.nombre} verificó el plan de acción de la ${doc.folio}. Ya puedes aprobar o rechazar la ${flow.label}.`,
-      doc,
-      extra: comentarioHtml(comentario),
-    });
-    await avisar({ para: [doc.header.responsableCorreo], titulo: `${doc.folio} · Plan de acción verificado`, mensaje: `${req.user.nombre} verificó el plan de acción. Ahora está en aprobación final.`, doc, extra: comentarioHtml(comentario) });
-  } else {
-    st.done = false;
-    doc.steps[flow.planKey].done = false;
-    doc.rechazo = { etapa: 'Verificación', por: req.user.nombre, comentario: comentario.trim(), fecha: st.decision.fecha };
-    log(doc, req.user, 'Rechazó el plan de acción en verificación', comentario);
-    await avisar({
-      para: [doc.header.responsableCorreo, ...correosCapa(doc)],
-      titulo: `${doc.folio} · Plan de acción rechazado en verificación`,
-      mensaje: `${req.user.nombre} rechazó el plan de acción de la ${doc.folio}. Corrige y vuelve a completar el paso.`,
-      doc,
-      extra: comentarioHtml(comentario),
-    });
-  }
   await saveCapa(doc);
   res.json(doc);
 });

@@ -14,8 +14,10 @@ export function setToken(t) {
   try { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); } catch { /* sin almacenamiento */ }
 }
 
-export async function api(path, { method = 'GET', body, form } = {}) {
+/** auto: consulta automática (la pantalla se actualiza sola); no cuenta como actividad para el cierre de sesión */
+export async function api(path, { method = 'GET', body, form, auto } = {}) {
   const headers = {};
+  if (auto) headers['X-Actualizacion'] = 'auto';
   const t = getToken();
   if (t) headers.Authorization = `Bearer ${t}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';

@@ -21,11 +21,14 @@ function Campana() {
   const nav = useNavigate();
   useClickOutside(ref, () => setOpen(false));
 
-  const load = () => api('/notifications').then(setItems).catch(() => {});
+  const load = () => api('/notifications', { auto: true }).then(setItems).catch(() => {});
   useEffect(() => {
     load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    // se actualiza sola; y en cuanto regresas a la pestaña
+    const t = setInterval(() => { if (!document.hidden) load(); }, 20000);
+    const alVolver = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', alVolver); };
   }, []);
 
   const sinLeer = items.filter((n) => !n.leida).length;

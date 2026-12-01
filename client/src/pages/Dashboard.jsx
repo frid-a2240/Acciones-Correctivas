@@ -129,7 +129,14 @@ export default function Dashboard() {
   const [f, setF] = useState(() => ({ ...FILTRO_INICIAL, ...(store('capa_filtros') || {}) }));
   const today = hoy();
 
-  useEffect(() => { api('/capas').then(setCapas).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    api('/capas').then(setCapas).catch((e) => setError(e.message));
+    // la matriz se actualiza sola (cada 30 s y al regresar a la pestaña)
+    const cargar = () => { if (!document.hidden) api('/capas', { auto: true }).then(setCapas).catch(() => {}); };
+    const t = setInterval(cargar, 30000);
+    document.addEventListener('visibilitychange', cargar);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', cargar); };
+  }, []);
   useEffect(() => { store('capa_filtros', f); }, [f]);
 
   const todas = useMemo(() => (capas || []).map((c) => ({

@@ -6,7 +6,7 @@ import { useApp } from '../ctx.js';
 import { firmaDe } from '../components/ui.jsx';
 import { Pescado } from '../components/Pescado.jsx';
 import {
-  FLOWS, PREGUNTAS_5W2H, capaEstado, decisionVerificacion, esAuditoria, firmaResponsable, fmtFecha, fuenteTexto, hayCausas, hoy, problemaD4, puedeEditar,
+  FLOWS, PREGUNTAS_5W2H, capaEstado, decisionVerificacion, esAuditoria, firmaResponsable, fmtFecha, fuenteTexto, hayCausas, hoy, problemaAnalizar, puedeEditar,
   stepInfo, verifResultado, verCierre } from '../../../shared/flows.js';
 
 // Hoja carta a 96 dpi: 8.5 × 11 in
@@ -104,11 +104,20 @@ function Pasos({ doc, flow, today }) {
           </>
         );
       case 'w5h2': return <Respuestas data={d} />;
-      case 'porques': return <Porques data={d} siVacio={vacio} />;
+      case 'porques': {
+        const problema = String(problemaAnalizar(doc) || '').split('\n').map((x) => x.trim()).filter(Boolean).join(' · ');
+        return (
+          <>
+            {problema && <p className="hj-p"><b>Problema a analizar:</b> {problema}</p>}
+            <Porques data={d} siVacio={problema || d.causaRaiz ? null : vacio} />
+            {(problema || d.causaRaiz || (d.porques || []).some(Boolean)) && <p className="hj-p hj-causa"><b>Causa raíz analizada:</b> {d.causaRaiz || '—'}</p>}
+          </>
+        );
+      }
       case 'contencion': return <Tabla rows={d.acciones} cols={ACC} legado={legado} />;
       case 'causa': {
         // el resumen 5W+2H viene en renglones: en el reporte va en uno solo para que quepa en la hoja
-        const problema = String(problemaD4(doc) || '').split('\n').map((x) => x.trim()).filter(Boolean).join(' · ');
+        const problema = String(problemaAnalizar(doc) || '').split('\n').map((x) => x.trim()).filter(Boolean).join(' · ');
         return (
           <>
             {problema && <p className="hj-p"><b>Problema a analizar:</b> {problema}</p>}
@@ -127,7 +136,7 @@ function Pasos({ doc, flow, today }) {
           </>
         );
       case 'tratamiento':
-        return <Tabla rows={d.acciones} cols={[['actividad', 'Acción'], ['responsable', 'Nombre'], ['puesto', 'Puesto'], ['fecha', 'Fecha', true], ['estatus', 'Estatus']]} />;
+        return <Tabla rows={d.acciones} cols={ACC} legado={legado} />;
       case 'verificacion':
         return (
           <>
@@ -302,10 +311,6 @@ export default function Reporte() {
                 })}
               </section>
 
-              <footer className="hj-pie">
-                <span>{doc.folio} · Generado el {fmtFecha(today)}</span>
-                <span>ISP · Infraestructura y Servicios Portuarios</span>
-              </footer>
             </div>
           </article>
         </div>

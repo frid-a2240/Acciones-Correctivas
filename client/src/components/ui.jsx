@@ -116,7 +116,8 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
   const del = (i) => {
     const r = rows[i];
     const tieneDatos = Object.entries(r || {}).some(([k, v]) => !['id', 'estatus', 'verificacion', 'rechazoPrevio'].includes(k) && (Array.isArray(v) ? v.length : v));
-    if (tieneDatos && !window.confirm('¿Quitar esta fila con todo lo que tiene (incluida su evidencia)?')) return;
+    const que = r?.verificacion === 'Rechazado' ? 'esta actividad rechazada' : apilada ? 'esta actividad' : 'esta fila';
+    if (tieneDatos && !window.confirm(`¿Eliminar ${que} con todo lo que tiene (incluida su evidencia)? Después puedes agregar otra si hace falta.`)) return;
     onChange(rows.filter((_, j) => j !== i));
   };
 
@@ -165,8 +166,9 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
                 {input(c, r, i)}
               </div>
             ))}
-            {!readOnly && !filaFija?.(r) && !sinQuitar?.(r) && (
-              <button type="button" className="icon-btn del" onClick={() => del(i)} title="Quitar fila"><Trash2 size={16} /></button>
+            {!readOnly && !filaFija?.(r) && !sinQuitar?.(r) && (apilada
+              ? <button type="button" className="del-txt" onClick={() => del(i)} title="Eliminar esta actividad"><Trash2 size={14} /> Eliminar</button>
+              : <button type="button" className="icon-btn del" onClick={() => del(i)} title="Quitar fila"><Trash2 size={16} /></button>
             )}
           </div>
           {detalle && <div className="atable-detalle">{detalle(r, i, (patch) => set(i, patch))}</div>}

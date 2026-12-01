@@ -4,7 +4,7 @@ import { ArrowLeft, Check } from 'lucide-react';
 import { api } from '../api.js';
 import { useApp } from '../ctx.js';
 import { RegistroForm } from '../components/steps.jsx';
-import { FLOWS, clasificacionesDe, hoy, puedeCrear } from '../../../shared/flows.js';
+import { FLOWS, clasificacionesDe, fuentesDe, hoy, puedeCrear } from '../../../shared/flows.js';
 
 export default function NuevaCapa() {
   const { user, notify } = useApp();
@@ -27,8 +27,12 @@ export default function NuevaCapa() {
   const set = (patch) => setH((prev) => ({ ...prev, ...patch }));
   const cambiarTipo = (t) => {
     setTipo(t);
-    // cada tipo tiene sus propias clasificaciones
-    setH((prev) => (clasificacionesDe(t).includes(prev.clasificacion) ? prev : { ...prev, clasificacion: '' }));
+    // cada tipo tiene sus propias clasificaciones; el 5W+2H siempre es de fuente interna
+    setH((prev) => ({
+      ...prev,
+      clasificacion: clasificacionesDe(t).includes(prev.clasificacion) ? prev.clasificacion : '',
+      fuente: fuentesDe(t).includes(prev.fuente) ? prev.fuente : fuentesDe(t)[0],
+    }));
   };
 
   const crear = async () => {
