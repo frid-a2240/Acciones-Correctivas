@@ -43,11 +43,13 @@ export const FLOWS = {
     planKey: 'F4',
     verifKey: null, // igual que la CAPA: cada paso se verifica al completarse (ya no hay paso F5 · Verificación)
     aprobKey: 'CIERRE',
+    // Las claves internas (F1…F4) no cambian (están en los datos guardados); lo que se MUESTRA es `short`:
+    // Emisión, F1 (5W+2H), F2 (5 porqués), F3 (tratamiento), Cierre
     steps: [
-      { key: 'F1', short: 'F1', title: 'Registro', kind: 'registro', offset: 0 },
-      { key: 'F2', short: 'F2', title: 'Análisis 5W+2H', kind: 'w5h2', offset: 7, dias: 7, verifica: true },
-      { key: 'F3', short: 'F3', title: '5 porqués y causa raíz', kind: 'porques', offset: 14, dias: 7, verifica: true, problema: 'F2' },
-      { key: 'F4', short: 'F4', title: 'Acciones de tratamiento', kind: 'tratamiento', offset: 14, dias: 7, verifica: true, tablas: ['acciones'], obligatorias: { acciones: 'acción de tratamiento' } },
+      { key: 'F1', short: 'Emisión', title: 'Registro', kind: 'registro', offset: 0 },
+      { key: 'F2', short: 'F1', title: 'Análisis 5W+2H', kind: 'w5h2', offset: 7, dias: 7, verifica: true },
+      { key: 'F3', short: 'F2', title: '5 porqués y causa raíz', kind: 'porques', offset: 14, dias: 7, verifica: true, problema: 'F2' },
+      { key: 'F4', short: 'F3', title: 'Acciones de tratamiento', kind: 'tratamiento', offset: 14, dias: 7, verifica: true, tablas: ['acciones'], obligatorias: { acciones: 'acción de tratamiento' } },
       { key: 'CIERRE', short: 'Cierre', title: 'Aprobación y cierre', kind: 'aprobacion', offset: 28, dias: 2 },
     ],
   },

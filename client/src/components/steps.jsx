@@ -121,10 +121,10 @@ export function W5H2Fields({ data, set }) {
   );
 }
 
-/** 5W+2H · F2: las respuestas pasan en resumen a F3 · Problema a analizar */
+/** 5W+2H · F1 (clave F2): las respuestas pasan en resumen a F2 · Problema a analizar */
 export function W5H2Step({ data, set }) {
   return (
-    <Seccion icon={MessageCircleQuestion} title="5W + 2H" desc="Responde lo que aplique; no es obligatorio llenar todo. El resumen de tus respuestas pasa en automático a F3 · Problema a analizar.">
+    <Seccion icon={MessageCircleQuestion} title="5W + 2H" desc="Responde lo que aplique; no es obligatorio llenar todo. El resumen de tus respuestas pasa en automático a F2 · Problema a analizar.">
       <W5H2Fields data={data} set={set} />
     </Seccion>
   );
