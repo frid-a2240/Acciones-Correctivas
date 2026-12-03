@@ -588,6 +588,21 @@ async function avisarRechazo(req, que, comentario, correos = []) {
   });
 }
 
+/** Al responsable de la actividad rechazada (si no es el mismo de la CAPA): su propio aviso, con lo que le toca hacer */
+async function avisarRechazoAccion(req, acc, comentario) {
+  const { doc, def } = req;
+  const u = acc.usuario && await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) AND activo', [acc.usuario]);
+  const correo = u?.email || acc.correo;
+  if (!correo || String(correo).trim().toLowerCase() === String(doc.header.responsableCorreo || '').trim().toLowerCase()) return;
+  await avisar({
+    para: [correo],
+    titulo: `${doc.folio} · Se rechazó tu actividad`,
+    mensaje: `${req.user.nombre} rechazó tu actividad «${acc.actividad || 'sin nombre'}» de la ${doc.folio} (${def.short} · ${def.title}). Revisa el motivo y sube la evidencia corregida; ${doc.header.responsable || 'el responsable de la CAPA'} volverá a completar el paso para que se verifique de nuevo.`,
+    doc,
+    extra: comentarioHtml(comentario),
+  });
+}
+
 function puedeVerificarPaso(req, res, next) {
   const { doc, def } = req;
   if (!def.verifica) return fail(res, 400, 'Este paso no lleva verificación.');
@@ -637,7 +652,10 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/verificacion', auth, roles(
     rech.length ? 'Rechazado' : filas.every((a) => a.verificacion === 'Verificado') ? 'Verificado' : 'Pendiente',
     rech.map((a) => `${a.actividad || 'Actividad'}: ${a.verifComentario}`).join(' · '),
   );
-  if (v.resultado === 'Rechazado') await avisarRechazo(req, `${nombre} (${def.short})`, v.comentario, [acc.correo]);
+  if (v.resultado === 'Rechazado') {
+    await avisarRechazo(req, `${nombre} (${def.short})`, v.comentario);
+    await avisarRechazoAccion(req, acc, v.comentario);
+  }
   await revisarTodoVerificado(req);
   await saveCapa(doc);
   return res.json(doc);
