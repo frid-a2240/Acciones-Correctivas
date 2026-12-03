@@ -12,7 +12,7 @@ import {
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
   FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, problemaAnalizar,
-  clasificacionesDe, fuentesDe, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
+  clasificacionesDe, fuentesDe, esRespAccion, subeEvidencia, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -301,10 +301,17 @@ app.post('/api/me/primer-ingreso', auth, async (req, res) => {
   if (email) {
     // CAPAs abiertas donde ya era responsable pero aún no tenía correo: desde ahora le llegan los avisos
     for (const doc of await allCapas()) {
+      if (doc.cerrada) continue;
+      let cambio = false;
       const suya = upd.usuario ? doc.header.responsableUsuario === upd.usuario : doc.header.responsable === upd.nombre;
-      if (doc.cerrada || doc.header.responsableCorreo || !suya) continue;
-      doc.header.responsableCorreo = email;
-      await saveCapa(doc);
+      if (suya && !doc.header.responsableCorreo) { doc.header.responsableCorreo = email; cambio = true; }
+      // actividades a su cargo que aún no tenían correo
+      for (const def of flowOf(doc).steps) {
+        for (const a of filasDe(def, doc.steps[def.key])) {
+          if (upd.usuario && a.usuario === upd.usuario && !a.correo) { a.correo = email; cambio = true; }
+        }
+      }
+      if (cambio) await saveCapa(doc);
     }
     enviarCorreo({
       to: [email],
@@ -491,16 +498,21 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
     const data = { ...b.data };
     // La verificación de cada actividad solo la cambia el verificador (rutas de abajo):
     // aquí se conserva lo que ya estaba guardado, aunque el responsable edite la tabla.
+    const asignadas = [];
     for (const t of def.tablas || []) {
       if (!(t in data)) continue;
       const previas = Array.isArray(st.data?.[t]) ? st.data[t] : [];
-      data[t] = conservarVerificacion(Array.isArray(data[t]) ? data[t] : [], previas);
+      data[t] = conservarVerificacion(Array.isArray(data[t]) ? data[t] : [], previas, req.user);
       const quedan = new Set(data[t].map((a) => a.id));
       for (const a of previas) {
         if (a?.verificacion === 'Rechazado' && !quedan.has(a.id)) log(doc, req.user, `Eliminó la actividad rechazada «${a.actividad || 'sin nombre'}» (${def.short})`, a.verifComentario);
       }
+      // actividades que ahora quedan a cargo de otra persona: se le avisa (una sola vez, al elegirla de la lista)
+      const antes = new Map(previas.filter((a) => a?.id).map((a) => [a.id, a.usuario]));
+      for (const a of data[t]) if (a.usuario && a.usuario !== antes.get(a.id) && a.usuario !== req.user.usuario) asignadas.push(a);
     }
     st.data = { ...st.data, ...data };
+    for (const a of asignadas) await avisarAsignacion(req, a);
   }
   // Las fechas límite y de contestación NO se aceptan del usuario: las calcula / registra el servidor.
   await saveCapa(doc);
@@ -509,7 +521,7 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
 
 const CAMPOS_VERIF = ['verificacion', 'verifComentario', 'verificadoPor', 'verificadoFecha', 'rechazoPrevio'];
 /** Conserva la verificación de cada fila. Una Verificada no se puede cambiar ni quitar; una Rechazada se puede corregir o eliminar. */
-function conservarVerificacion(nuevas, previas) {
+function conservarVerificacion(nuevas, previas, user) {
   const prev = (Array.isArray(previas) ? previas : []).filter((a) => a?.id);
   const porId = new Map(prev.map((a) => [a.id, a]));
   const vistos = new Set();
@@ -521,6 +533,7 @@ function conservarVerificacion(nuevas, previas) {
     const p = porId.get(a.id);
     if (p?.verificacion === 'Verificado') { out.push(p); continue; }
     for (const k of CAMPOS_VERIF) { if (p && p[k] !== undefined) a[k] = p[k]; else delete a[k]; }
+    if (p) a.evidencias = mezclarEvidencias(p.evidencias, a.evidencias, user);
     if (!a.verificacion) a.verificacion = 'Pendiente';
     out.push(a);
   }
@@ -626,6 +639,53 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/verificacion', auth, roles(
   );
   if (v.resultado === 'Rechazado') await avisarRechazo(req, `${nombre} (${def.short})`, v.comentario, [acc.correo]);
   await revisarTodoVerificado(req);
+  await saveCapa(doc);
+  return res.json(doc);
+});
+
+/** Archivos válidos (subidos al sistema) */
+const soloArchivos = (lista) => (Array.isArray(lista) ? lista : []).filter((f) => f && typeof f.url === 'string' && /^\/uploads\/[\w.-]+$/.test(f.url));
+/**
+ * Evidencias de una actividad: cada quien solo quita los archivos que subió (el administrador, cualquiera).
+ * Así, si el responsable de la CAPA guarda con la pantalla desactualizada, no se pierde lo que subió el de la actividad.
+ */
+function mezclarEvidencias(previas, nuevas, user) {
+  const lista = soloArchivos(nuevas);
+  if (user?.rol === 'admin') return lista;
+  const urls = new Set(lista.map((f) => f.url));
+  const ajenas = soloArchivos(previas).filter((f) => !urls.has(f.url) && f.subidoPor && f.subidoPor !== user?.nombre);
+  return [...lista, ...ajenas];
+}
+
+/** Aviso a la persona que quedó a cargo de una actividad */
+async function avisarAsignacion(req, a) {
+  const { doc, def } = req;
+  const u = await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) AND activo', [a.usuario]);
+  const correo = u?.email || a.correo;
+  if (!correo) return;
+  const flow = flowOf(doc);
+  await avisar({
+    para: [correo],
+    titulo: `${doc.folio} · Se te asignó una actividad`,
+    mensaje: `${req.user.nombre} te asignó una actividad en la ${doc.folio} (${def.short} · ${def.title})${a.actividad ? `: «${a.actividad}»` : ''}${a.fecha ? `, con fecha ${fmtFecha(a.fecha)}` : ''}. Puedes ver toda la ${flow.label} y subir ahí la evidencia de tu actividad.`,
+    doc,
+  });
+}
+
+/** Evidencia de UNA actividad: la sube su responsable (aunque no sea el responsable de la CAPA) */
+app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa, noCerrada, withStep, async (req, res) => {
+  const { def, st, doc } = req;
+  if (!def.tablas) return fail(res, 400, 'Este paso no tiene actividades.');
+  const acc = filasDe(def, st).find((a) => a.id === req.params.accId);
+  if (!acc) return fail(res, 404, 'No se encontró la actividad.');
+  if (acc.verificacion === 'Verificado') return fail(res, 400, 'La actividad ya está verificada: su evidencia ya no se modifica.');
+  const delCapa = !st.done && puedeEditar(req.user, doc, def);
+  if (!subeEvidencia(req.user, doc, acc) && !delCapa) return fail(res, 403, 'Solo el responsable de esta actividad puede subir su evidencia.');
+  if (!Array.isArray(req.body?.evidencias)) return fail(res, 400, 'Evidencia no válida.');
+  const antes = new Set(soloArchivos(acc.evidencias).map((f) => f.url));
+  acc.evidencias = mezclarEvidencias(acc.evidencias, req.body.evidencias, req.user);
+  const nuevas = acc.evidencias.filter((f) => !antes.has(f.url)).length;
+  if (nuevas) log(doc, req.user, `Subió evidencia de la actividad «${acc.actividad || 'sin nombre'}» (${def.short})`);
   await saveCapa(doc);
   return res.json(doc);
 });

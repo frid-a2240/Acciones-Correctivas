@@ -13,7 +13,7 @@ if (process.env.SMTP_HOST) {
 export const smtpActivo = () => !!transporter;
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
+// función que revisa si un texto tiene forma de correo electrónico
 const valido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
 
 /**

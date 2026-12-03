@@ -427,14 +427,33 @@ export function esResponsable(user, doc) {
 }
 
 /**
+ * ¿Este usuario es el responsable de esta actividad (contención, plan de acción, tratamiento)?
+ * Por su usuario (se guarda al elegirlo de la lista); en las anteriores, por su correo o, si no hay ninguno, por su nombre.
+ */
+export function esRespAccion(user, row) {
+  if (!user || !row) return false;
+  if (row.usuario) return mismo(row.usuario, user.usuario);
+  if (row.correo) return mismo(row.correo, user.email);
+  return mismo(row.responsable, user.nombre);
+}
+/** Actividades de la CAPA a cargo de este usuario: [{ def, row }] */
+export function accionesDe(user, doc) {
+  if (!user || !doc) return [];
+  return flowOf(doc).steps.flatMap((def) => filasDe(def, doc.steps[def.key]).filter((row) => esRespAccion(user, row)).map((row) => ({ def, row })));
+}
+/** ¿Puede subir la evidencia de esta actividad? Su responsable, mientras no esté verificada y la CAPA siga abierta. */
+export const subeEvidencia = (user, doc, row) => !!doc && !doc.cerrada && row?.verificacion !== 'Verificado' && esRespAccion(user, row);
+
+/**
  * ¿Puede ver esta CAPA? Verificador, aprobadores y administrador ven todas.
- * Un participante solo ve las suyas: donde es el responsable, o donde aparece en el equipo o en alguna acción
- * (a esas personas les llegan correos con el enlace; las ven de consulta).
+ * Un participante solo ve las suyas: donde es el responsable, donde tiene alguna actividad a su cargo
+ * (ve todo el flujo y sube la evidencia de su actividad) o donde aparece en el equipo (consulta).
  */
 export function puedeVer(user, doc) {
   if (!user || !doc) return false;
   if (user.rol !== 'participante') return true;
   if (esResponsable(user, doc)) return true;
+  if (accionesDe(user, doc).length) return true;
   return !!user.email && correosCapa(doc).some((c) => mismo(c, user.email));
 }
 

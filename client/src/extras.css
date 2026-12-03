@@ -581,3 +581,5 @@ textarea.auto-grow { field-sizing: content; min-height: 64px; }
 .atable.apilada .atable-row .del-txt { position: absolute; top: 9px; right: 12px; display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12.5px; font-weight: 600; color: #c62828; background: #fff5f5; border: 1px solid #f3c4c4; border-radius: 8px; padding: 3px 10px; cursor: pointer; }
 .atable.apilada .atable-row .del-txt:hover { background: #fde3e3; border-color: #e05252; }
 fieldset.ro .del-txt { display: none; }
+/* actividad a cargo de quien la está viendo (sube su evidencia aunque no llene la CAPA) */
+.acc-mia { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; padding: 7px 11px; border-radius: 9px; background: #e3f6f5; color: var(--teal-d); font-size: 13px; font-weight: 600; }

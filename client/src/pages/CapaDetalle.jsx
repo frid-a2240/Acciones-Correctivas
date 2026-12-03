@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, capaEstado, diffDays, esResponsable, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, capaEstado, diffDays, esResponsable, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -235,6 +235,11 @@ export default function CapaDetalle() {
     () => api(`/capas/${id}/steps/${selKey}/verificacion`, { method: 'PATCH', body: { resultado, comentario } }),
     msgVerif(resultado),
   );
+  // evidencia de una actividad, subida por su responsable
+  const evidenciaAccion = (accId, evidencias) => accion(
+    () => api(`/capas/${id}/steps/${selKey}/acciones/${accId}/evidencias`, { method: 'PATCH', body: { evidencias } }),
+    'Evidencia guardada',
+  );
   const evidenciaVerif = (evidencias) => accion(() => api(`/capas/${id}/steps/${selKey}/evidencia-verificacion`, { method: 'PATCH', body: { evidencias } }));
   const eliminar = async () => {
     if (!window.confirm(`¿Eliminar definitivamente la ${doc.folio}? Esta acción no se puede deshacer.`)) return;
@@ -248,6 +253,8 @@ export default function CapaDetalle() {
     canVerify: user.rol === 'verificador' && verificable(doc, def),
     onVerificar: verificarAccion,
     legado: !!doc.verificacion?.legado,
+    puedeSubir: (r) => subeEvidencia(user, doc, r),
+    onEvidencia: evidenciaAccion,
   };
   let cuerpo;
   switch (def.kind) {
@@ -268,6 +275,8 @@ export default function CapaDetalle() {
   const editable = puedeEditar(user, doc, def);
   // Las fases solo las llena el responsable: para los demás (salvo el administrador) es de consulta
   const ajena = user.rol !== 'admin' && !esResponsable(user, doc);
+  // actividades a cargo de este usuario (de las que sube la evidencia)
+  const misAcciones = accionesDe(user, doc);
 
   return (
     <div className="page capa">
@@ -354,7 +363,7 @@ export default function CapaDetalle() {
             <strong>Modo consulta: puedes ver el avance de esta {flow.label}, pero no editarla.</strong>
             <span>
               {user.rol === 'participante'
-                ? `Las fases las llena el responsable: ${doc.header.responsable || 'sin asignar'}.`
+                ? `Las fases las llena el responsable: ${doc.header.responsable || 'sin asignar'}.${misAcciones.length ? ` Tienes ${misAcciones.length === 1 ? 'una actividad' : `${misAcciones.length} actividades`} a tu cargo (${[...new Set(misAcciones.map((a) => a.def.short))].join(', ')}): ahí puedes subir su evidencia.` : ''}`
                 : user.rol === 'verificador'
                 ? (() => {
                   const vs = pasosVerificables(doc);
@@ -378,6 +387,8 @@ export default function CapaDetalle() {
               const res = s.verifica ? verifResultado(doc, s) : null;
               if (responsable && res === 'Rechazado') return 'Requiere corrección';
               if (responsable && s.key === primeroPorLlenar?.key) return 'Requiere tu atención';
+              // actividad a su cargo todavía sin evidencia
+              if (!responsable && misAcciones.some((a) => a.def.key === s.key && subeEvidencia(user, doc, a.row) && !(a.row.evidencias || []).length)) return 'Requiere tu atención';
               if (user.rol === 'verificador' && s.verifica && sst.done && res === 'Pendiente') return 'Requiere tu verificación';
               if (user.rol === 'aprobador_final' && s.kind === 'aprobacion' && !sst.done && decisionVerificacion(doc)) return 'Requiere tu aprobación';
               return null;

@@ -130,8 +130,8 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
         return (
           <PersonInput
             value={v}
-            onChange={(val) => set(i, { [c.key]: val })}
-            onPick={(u) => set(i, { [c.key]: u.nombre, correo: u.email, puesto: r.puesto || u.puesto, departamento: r.departamento || u.departamento })}
+            onChange={(val) => set(i, { [c.key]: val, usuario: '' })}
+            onPick={(u) => set(i, { [c.key]: u.nombre, usuario: u.usuario || '', correo: u.email || '', puesto: r.puesto || u.puesto, departamento: r.departamento || u.departamento })}
           />
         );
       case 'date':
@@ -182,7 +182,8 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
 
 const tamano = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
-export function Evidencias({ files = [], onChange, readOnly, compact }) {
+/** puedeQuitar(archivo): si se da, solo esos archivos muestran la «X» para quitarlos */
+export function Evidencias({ files = [], onChange, readOnly, compact, puedeQuitar }) {
   const { notify } = useApp();
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -210,7 +211,7 @@ export function Evidencias({ files = [], onChange, readOnly, compact }) {
           {f.tipo?.startsWith('image/') ? <img src={ruta(f.url)} alt="" className="thumb" /> : <FileText size={18} />}
           <a href={ruta(f.url)} target="_blank" rel="noreferrer">{f.nombre}</a>
           <span className="muted">{tamano(f.tam || 0)}</span>
-          {!readOnly && <button type="button" className="icon-btn" onClick={() => onChange(files.filter((_, j) => j !== i))} title="Quitar"><X size={15} /></button>}
+          {!readOnly && (!puedeQuitar || puedeQuitar(f)) && <button type="button" className="icon-btn" onClick={() => onChange(files.filter((_, j) => j !== i))} title="Quitar"><X size={15} /></button>}
         </div>
       ))}
       {!readOnly && (
