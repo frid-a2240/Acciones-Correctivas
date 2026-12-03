@@ -200,8 +200,10 @@ export default function Dashboard() {
     } else if (mio(c)) {
       const def = flow.steps.find((s) => !c.steps[s.key].done && s.kind !== 'verificacion' && s.kind !== 'aprobacion');
       if (def) pushPaso(def, { txt: `${c.steps[def.key].verificacion?.resultado === 'Rechazado' ? 'Corregir' : 'Llenar'} ${def.short} · ${def.title}`, tipo: 'llenar', icon: <ClipboardList size={15} /> });
-    } else {
-      // actividades a su cargo (en una CAPA de otra persona) que aún no tienen evidencia
+    }
+    // actividades a su cargo (en una CAPA de otra persona) que aún no tienen evidencia.
+    // Aplica a cualquier rol: al verificador o a un aprobador también se le pueden asignar acciones.
+    if (!mio(c)) {
       for (const { def, row } of accionesDe(user, c)) {
         if (!subeEvidencia(user, c, row) || (row.evidencias || []).length) continue;
         const d = row.fecha ? diffDays(today, row.fecha) : null;
