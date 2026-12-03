@@ -710,11 +710,17 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa
   acc.evidencias = mezclarEvidencias(acc.evidencias, req.body.evidencias, req.user);
   const nuevas = acc.evidencias.filter((f) => !antes.has(f.url)).length;
   if (nuevas) log(doc, req.user, `Subió evidencia${acc.verificacion === 'Rechazado' ? ' corregida' : ''} de la actividad «${acc.actividad || 'sin nombre'}» (${def.short})`);
-  if (!estabaCorregida && filaCorregida(acc) && !esResponsable(req.user, doc)) {
+  // Aviso (notificación y correo) al responsable de la CAPA cada vez que el de la actividad sube evidencia
+  const corregida = !estabaCorregida && filaCorregida(acc);
+  if ((nuevas || corregida) && !esResponsable(req.user, doc)) {
+    const archivos = acc.evidencias.filter((f) => !antes.has(f.url)).map((f) => f.nombre).filter(Boolean);
+    const que = `${archivos.length ? ` (${archivos.join(', ')})` : ''}`;
     await avisar({
       para: [doc.header.responsableCorreo],
-      titulo: `${doc.folio} · Evidencia corregida`,
-      mensaje: `${req.user.nombre} subió la evidencia corregida de la actividad «${acc.actividad || 'sin nombre'}» (${def.short} · ${def.title}). Ya puedes volver a completar el paso ${def.short} para que se verifique de nuevo.`,
+      titulo: corregida ? `${doc.folio} · Evidencia corregida` : `${doc.folio} · Se subió evidencia`,
+      mensaje: corregida
+        ? `${req.user.nombre} subió la evidencia corregida${que} de la actividad «${acc.actividad || 'sin nombre'}» (${def.short} · ${def.title}). Revísala y vuelve a completar el paso ${def.short} para que se verifique de nuevo.`
+        : `${req.user.nombre} subió evidencia${que} de la actividad «${acc.actividad || 'sin nombre'}» (${def.short} · ${def.title}). Puedes revisarla en la ${doc.folio}.`,
       doc,
     });
   }
