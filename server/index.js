@@ -12,7 +12,7 @@ import {
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
   FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, problemaAnalizar,
-  clasificacionesDe, fuentesDe, esRespAccion, subeEvidencia, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
+  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, subeEvidencia, huellaFila, filaCorregida, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -519,7 +519,7 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
   res.json(doc);
 });
 
-const CAMPOS_VERIF = ['verificacion', 'verifComentario', 'verificadoPor', 'verificadoFecha', 'rechazoPrevio'];
+const CAMPOS_VERIF = ['verificacion', 'verifComentario', 'verificadoPor', 'verificadoFecha', 'rechazoPrevio', 'huellaRechazo'];
 /** Conserva la verificación de cada fila. Una Verificada no se puede cambiar ni quitar; una Rechazada se puede corregir o eliminar. */
 function conservarVerificacion(nuevas, previas, user) {
   const prev = (Array.isArray(previas) ? previas : []).filter((a) => a?.id);
@@ -577,12 +577,12 @@ async function revisarTodoVerificado(req, verificador = req.user) {
   await avisar({ para: [doc.header.responsableCorreo], titulo: `${doc.folio} · Verificada`, mensaje: `${verificador.nombre} verificó todos los pasos. Ahora está en aprobación final.`, doc });
 }
 
-async function avisarRechazo(req, que, comentario, correos = []) {
+async function avisarRechazo(req, que, comentario, correos = [], siguiente = '') {
   const { doc, def } = req;
   await avisar({
     para: [doc.header.responsableCorreo, ...correos],
     titulo: `${doc.folio} · ${def.short} rechazado en verificación`,
-    mensaje: `${req.user.nombre} rechazó ${que} de la ${doc.folio}. Corrige y vuelve a completar el paso ${def.short}.`,
+    mensaje: `${req.user.nombre} rechazó ${que} de la ${doc.folio}. ${siguiente || `Corrige y vuelve a completar el paso ${def.short}.`}`,
     doc,
     extra: comentarioHtml(comentario),
   });
@@ -644,6 +644,8 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/verificacion', auth, roles(
   acc.verifComentario = v.resultado === 'Rechazado' ? v.comentario : '';
   acc.verificadoPor = v.resultado === 'Pendiente' ? null : req.user.nombre;
   acc.verificadoFecha = v.resultado === 'Pendiente' ? null : hoy();
+  if (v.resultado === 'Rechazado') acc.huellaRechazo = huellaFila(acc);
+  else delete acc.huellaRechazo;
   const nombre = `la actividad «${acc.actividad || 'sin nombre'}»`;
   log(doc, req.user, `${v.resultado === 'Rechazado' ? 'Rechazó' : v.resultado === 'Verificado' ? 'Verificó' : 'Quitó la verificación de'} ${nombre} (${def.short})`, v.comentario);
   const rech = filas.filter((a) => a.verificacion === 'Rechazado');
@@ -653,7 +655,10 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/verificacion', auth, roles(
     rech.map((a) => `${a.actividad || 'Actividad'}: ${a.verifComentario}`).join(' · '),
   );
   if (v.resultado === 'Rechazado') {
-    await avisarRechazo(req, `${nombre} (${def.short})`, v.comentario);
+    const otro = !esRespAccion({ usuario: doc.header.responsableUsuario, email: doc.header.responsableCorreo, nombre: doc.header.responsable }, acc) && acc.responsable;
+    await avisarRechazo(req, `${nombre} (${def.short})`, v.comentario, [], otro
+      ? `${acc.responsable} debe subir la evidencia corregida (también puedes modificar o eliminar la actividad). Cuando la suba te avisamos para que vuelvas a completar el paso ${def.short}.`
+      : `Sube la evidencia corregida (o modifica o elimina la actividad) y vuelve a completar el paso ${def.short}.`);
     await avisarRechazoAccion(req, acc, v.comentario);
   }
   await revisarTodoVerificado(req);
@@ -701,9 +706,18 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa
   if (!subeEvidencia(req.user, doc, acc) && !delCapa) return fail(res, 403, 'Solo el responsable de esta actividad puede subir su evidencia.');
   if (!Array.isArray(req.body?.evidencias)) return fail(res, 400, 'Evidencia no válida.');
   const antes = new Set(soloArchivos(acc.evidencias).map((f) => f.url));
+  const estabaCorregida = filaCorregida(acc);
   acc.evidencias = mezclarEvidencias(acc.evidencias, req.body.evidencias, req.user);
   const nuevas = acc.evidencias.filter((f) => !antes.has(f.url)).length;
-  if (nuevas) log(doc, req.user, `Subió evidencia de la actividad «${acc.actividad || 'sin nombre'}» (${def.short})`);
+  if (nuevas) log(doc, req.user, `Subió evidencia${acc.verificacion === 'Rechazado' ? ' corregida' : ''} de la actividad «${acc.actividad || 'sin nombre'}» (${def.short})`);
+  if (!estabaCorregida && filaCorregida(acc) && !esResponsable(req.user, doc)) {
+    await avisar({
+      para: [doc.header.responsableCorreo],
+      titulo: `${doc.folio} · Evidencia corregida`,
+      mensaje: `${req.user.nombre} subió la evidencia corregida de la actividad «${acc.actividad || 'sin nombre'}» (${def.short} · ${def.title}). Ya puedes volver a completar el paso ${def.short} para que se verifique de nuevo.`,
+      doc,
+    });
+  }
   await saveCapa(doc);
   return res.json(doc);
 });
@@ -738,6 +752,7 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
       if (a.verificacion !== 'Rechazado') continue;
       a.rechazoPrevio = { comentario: a.verifComentario, por: a.verificadoPor, fecha: a.verificadoFecha };
       Object.assign(a, { verificacion: 'Pendiente', verifComentario: '', verificadoPor: null, verificadoFecha: null });
+      delete a.huellaRechazo;
     }
     if (st.verificacion?.resultado === 'Rechazado') st.rechazoPrevio = st.verificacion;
     st.verificacion = null;
@@ -793,7 +808,7 @@ function reiniciarVerificacion(doc, def) {
   const st = doc.steps[def.key];
   delete st.antesRechazo;
   st.verificacion = null;
-  for (const a of filasDe(def, st)) Object.assign(a, { verificacion: 'Pendiente', verifComentario: '', verificadoPor: null, verificadoFecha: null });
+  for (const a of filasDe(def, st)) { Object.assign(a, { verificacion: 'Pendiente', verifComentario: '', verificadoPor: null, verificadoFecha: null }); delete a.huellaRechazo; }
   doc.verificacion = null;
 }
 

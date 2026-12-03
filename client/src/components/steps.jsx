@@ -3,7 +3,7 @@ import { CalendarClock, Clock, Fish, Lightbulb, ListChecks, Mail, MessageCircleQ
 import { useApp } from '../ctx.js';
 import {
   CLASIFICACIONES, FLOWS, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, diasVerificacion, addDays, clasificacionesDe, decisionVerificacion,
-  esAuditoria, filasDe, fmtFecha, fuentesDe, hoy, pasoFuenteProblema, problemaAuto, problemaAnalizar, problemaManual, verifInfo, verifResultado, verificable,
+  esAuditoria, filaCorregida, filasDe, fmtFecha, fuentesDe, hoy, pasoFuenteProblema, problemaAuto, problemaAnalizar, problemaManual, verifInfo, verifResultado, verificable,
   verCierre } from '../../../shared/flows.js';
 import {
   ActionTable, DateInput, DecisionBox, DecisionResultado, Evidencias, FechaFija, Field, MarcaVerif, PersonInput, Segmented,
@@ -195,10 +195,13 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
         const propia = readOnly && !!puedeSubir?.(r);
         return (
         <>
-          {propia && <div className="acc-mia"><Paperclip size={14} /> Esta actividad está a tu cargo: sube aquí su evidencia cuando la realices.</div>}
+          {propia && <div className="acc-mia"><Paperclip size={14} /> {r.verificacion === 'Rechazado' ? 'Esta actividad está a tu cargo y la rechazaron: sube aquí la evidencia corregida.' : 'Esta actividad está a tu cargo: sube aquí su evidencia cuando la realices.'}</div>}
           {r.verificacion === 'Rechazado' && r.verifComentario && (
             <div className="verif-motivo"><b>Rechazada:</b> {r.verifComentario}</div>
           )}
+          {r.verificacion === 'Rechazado' && (filaCorregida(r)
+            ? <div className="acc-corr ok">✓ Corregida · ya se puede volver a completar el paso.</div>
+            : <div className="acc-corr">Esperando corrección: {propia ? 'sube la evidencia corregida' : `${r.responsable || 'su responsable'} debe subir la evidencia corregida (o se puede modificar o eliminar la actividad)`}.</div>)}
           {r.verificacion !== 'Rechazado' && r.rechazoPrevio?.comentario && (
             <div className="verif-motivo previo"><b>Rechazo anterior{r.rechazoPrevio.fecha ? ` (${fmtFecha(r.rechazoPrevio.fecha)})` : ''}:</b> {r.rechazoPrevio.comentario}</div>
           )}

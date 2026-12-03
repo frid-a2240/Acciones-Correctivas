@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, capaEstado, diffDays, esResponsable, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, capaEstado, diffDays, esResponsable, filaCorregida, filasSinCorregir, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -388,6 +388,7 @@ export default function CapaDetalle() {
               if (responsable && res === 'Rechazado') return 'Requiere corrección';
               if (responsable && s.key === primeroPorLlenar?.key) return 'Requiere tu atención';
               // actividad a su cargo todavía sin evidencia
+              if (!responsable && misAcciones.some((a) => a.def.key === s.key && subeEvidencia(user, doc, a.row) && !filaCorregida(a.row))) return 'Requiere corrección';
               if (!responsable && misAcciones.some((a) => a.def.key === s.key && subeEvidencia(user, doc, a.row) && !(a.row.evidencias || []).length)) return 'Requiere tu atención';
               if (user.rol === 'verificador' && s.verifica && sst.done && res === 'Pendiente') return 'Requiere tu verificación';
               if (user.rol === 'aprobador_final' && s.kind === 'aprobacion' && !sst.done && decisionVerificacion(doc)) return 'Requiere tu aprobación';
@@ -476,8 +477,10 @@ export default function CapaDetalle() {
               <span className="muted small">Solo lectura · lo llena el responsable de la {flow.label}.</span>
             ) : (
               <>
-                <span className="muted small">Puedes llenar los pasos en cualquier orden. Al completarlo ya no se podrá modificar.</span>
-                <button className="btn primary lg" onClick={async () => { const falta = faltaParaCompletar(def, st); if (falta) return notify(falta, 'err'); await flush(); return setConfirmar(true); }}><Check size={18} /> Completar paso</button>
+                {filasSinCorregir(def, st).length
+                  ? <span className="foot-espera">Para volver a completar el paso falta corregir: {filasSinCorregir(def, st).map((r) => `«${r.actividad || 'sin nombre'}»${r.responsable ? ` (${r.responsable})` : ''}`).join(', ')}.</span>
+                  : <span className="muted small">Puedes llenar los pasos en cualquier orden. Al completarlo ya no se podrá modificar.</span>}
+                <button className="btn primary lg" disabled={filasSinCorregir(def, st).length > 0} onClick={async () => { const falta = faltaParaCompletar(def, st); if (falta) return notify(falta, 'err'); await flush(); return setConfirmar(true); }}><Check size={18} /> Completar paso</button>
               </>
             )}
           </div>
