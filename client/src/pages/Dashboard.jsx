@@ -7,7 +7,7 @@ import { api, store } from '../api.js';
 import { useApp, puedeAprobar, puedeVerificar } from '../ctx.js';
 import { DateInput, EstadoPill, Segmented, StatusChip } from '../components/ui.jsx';
 import {
-  FLOWS, accionesDe, capaEstado, filaCorregida, fmtFecha, hoy, normalizar, porVerificar, subeEvidencia, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, puedeCrear, veIndicadores, verCierre } from '../../../shared/flows.js';
+  FLOWS, accionesDe, capaEstado, enviaCorreccion, fmtFecha, hoy, normalizar, porVerificar, subeEvidencia, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, puedeCrear, veIndicadores, verCierre } from '../../../shared/flows.js';
 
 const iniciales = (n) => String(n || '?').split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
@@ -201,15 +201,15 @@ export default function Dashboard() {
       const def = flow.steps.find((s) => !c.steps[s.key].done && s.kind !== 'verificacion' && s.kind !== 'aprobacion');
       if (def) pushPaso(def, { txt: `${c.steps[def.key].verificacion?.resultado === 'Rechazado' ? 'Corregir' : 'Llenar'} ${def.short} · ${def.title}`, tipo: 'llenar', icon: <ClipboardList size={15} /> });
     }
-    // actividades a su cargo (en una CAPA de otra persona) que aún no tienen evidencia.
+    // Actividades a su cargo: subir evidencia (en CAPAs de otra persona) o corregir una rechazada (en cualquiera).
     // Aplica a cualquier rol: al verificador o a un aprobador también se le pueden asignar acciones.
-    if (!mio(c)) {
+    {
       for (const { def, row } of accionesDe(user, c)) {
-        const corregir = !filaCorregida(row);
-        if (!subeEvidencia(user, c, row) || (!corregir && (row.evidencias || []).length)) continue;
+        const corregir = row.verificacion === 'Rechazado' && enviaCorreccion(user, c, def, row);
+        if (!subeEvidencia(user, c, row) || (!corregir && (mio(c) || (row.evidencias || []).length))) continue;
         const d = row.fecha ? diffDays(today, row.fecha) : null;
         const info = d === null ? { code: 'pending', label: 'Sin fecha' } : d < 0 ? { code: 'overdue', label: `Vencida hace ${-d} d` } : { code: d <= 2 ? 'soon' : 'pending', label: d === 0 ? 'Vence hoy' : `Faltan ${d} d` };
-        pendientes.push({ c, paso: def.key, fila: row.id, def, info, fecha: row.fecha, txt: `${corregir ? 'Corregir evidencia' : 'Subir evidencia'}: ${row.actividad || 'actividad'} (${def.short})`, tipo: 'llenar', icon: <ClipboardList size={15} /> });
+        pendientes.push({ c, paso: def.key, fila: row.id, def, info, fecha: row.fecha, txt: `${corregir ? 'Corregir acción rechazada' : 'Subir evidencia'}: ${row.actividad || 'actividad'} (${def.short})`, tipo: 'llenar', icon: <ClipboardList size={15} /> });
       }
     }
   }

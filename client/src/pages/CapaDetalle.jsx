@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, capaEstado, diffDays, esResponsable, filaCorregida, filasSinCorregir, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, capaEstado, diffDays, enviaCorreccion, esResponsable, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -173,12 +173,14 @@ export default function CapaDetalle() {
   const tomarFechas = (srv) => setDoc((d) => ({
     ...d,
     header: { ...d.header, fechaCierre: srv.header.fechaCierre, fechaCierreManual: srv.header.fechaCierreManual },
-    steps: Object.fromEntries(Object.entries(d.steps).map(([k, s]) => [k, { ...s, fechaCompromiso: srv.steps[k].fechaCompromiso, fechaContestacion: srv.steps[k].fechaContestacion }])),
+    verificacion: srv.verificacion,
+    steps: Object.fromEntries(Object.entries(d.steps).map(([k, s]) => [k, { ...s, fechaCompromiso: srv.steps[k].fechaCompromiso, fechaContestacion: srv.steps[k].fechaContestacion, verificacion: srv.steps[k].verificacion }])),
   }));
 
   const setStepData = (key, data) => {
     setDoc((d) => ({ ...d, steps: { ...d.steps, [key]: { ...d.steps[key], data } } }));
-    schedule(`s:${key}`, async () => tomarFechas(await api(`/capas/${id}/steps/${key}`, { method: 'PATCH', body: { data } })));
+    const ruta = doc.steps[key].done ? `/capas/${id}/steps/${key}/rechazadas` : `/capas/${id}/steps/${key}`;
+    schedule(`s:${key}`, async () => tomarFechas(await api(ruta, { method: 'PATCH', body: { data } })));
   };
 
   const setHeader = (patch) => {
@@ -255,6 +257,13 @@ export default function CapaDetalle() {
     legado: !!doc.verificacion?.legado,
     puedeSubir: (r) => subeEvidencia(user, doc, r),
     onEvidencia: evidenciaAccion,
+    // paso completado con actividades rechazadas: el responsable de la CAPA las modifica o elimina sin reabrir el paso
+    soloRechazadas: !!st.done && !doc.cerrada && (user.rol === 'admin' || esResponsable(user, doc)) && filasDe(def, st).some((r) => r.verificacion === 'Rechazado'),
+    puedeEnviar: (r) => enviaCorreccion(user, doc, def, r),
+    onCorregir: (accId) => accion(
+      () => api(`/capas/${id}/steps/${selKey}/acciones/${accId}/corregir`, { method: 'POST', body: {} }),
+      '✓ Corrección enviada · se avisó al verificador',
+    ),
   };
   let cuerpo;
   switch (def.kind) {
@@ -338,15 +347,35 @@ export default function CapaDetalle() {
           </div>
         </div>
       )}
-      {pasosRechazados(doc).length > 0 && (
-        <button className="alert warn" onClick={() => irA(pasosRechazados(doc)[0].key)}>
-          <RotateCcw size={20} />
-          <div>
-            <strong>Rechazado en verificación: {pasosRechazados(doc).map((d) => `${d.short} · ${d.title}`).join(', ')}.</strong>
-            <span>{pasosRechazados(doc).map((d) => doc.steps[d.key].verificacion?.comentario).filter(Boolean).join(' · ')} — corrige y vuelve a completar el paso.</span>
-          </div>
-        </button>
-      )}
+      {pasosRechazados(doc).length > 0 && (() => {
+        const pasos = [];
+        const acciones = [];
+        for (const d of pasosRechazados(doc)) {
+          const sd = doc.steps[d.key];
+          const filas = filasDe(d, sd).filter((r) => r.verificacion === 'Rechazado');
+          if (filas.length && sd.done) filas.forEach((r) => acciones.push({ d, r }));
+          else pasos.push(d);
+        }
+        return (
+          <button className="alert warn" onClick={() => irA(pasosRechazados(doc)[0].key)}>
+            <RotateCcw size={20} />
+            <div>
+              {pasos.length > 0 && (
+                <>
+                  <strong>Rechazado en verificación: {pasos.map((d) => `${d.short} · ${d.title}`).join(', ')}.</strong>
+                  <span>{pasos.map((d) => doc.steps[d.key].verificacion?.comentario).filter(Boolean).join(' · ')} — corrige y vuelve a completar el paso.</span>
+                </>
+              )}
+              {acciones.length > 0 && (
+                <>
+                  <strong>Acción pendiente por resolver: {acciones.map(({ d, r }) => `«${r.actividad || 'sin nombre'}» de ${r.responsable || 'sin responsable'} (${d.short})`).join(', ')}.</strong>
+                  <span>{acciones.map(({ r }) => r.verifComentario).filter(Boolean).join(' · ')} — quien tiene la acción la corrige y presiona «Enviar corrección». No hace falta volver a completar el paso.</span>
+                </>
+              )}
+            </div>
+          </button>
+        );
+      })()}
       {doc.cerrada && (
         <div className="alert ok">
           <Lock size={20} />
@@ -385,12 +414,17 @@ export default function CapaDetalle() {
             const turnoDe = (s, sst) => {
               if (doc.cerrada) return null;
               const res = s.verifica ? verifResultado(doc, s) : null;
-              if (responsable && res === 'Rechazado') return 'Requiere corrección';
+              if (responsable && res === 'Rechazado') {
+                // actividad rechazada de otra persona: el paso sigue completado, solo se espera su corrección
+                const rech = filasDe(s, sst).filter((r) => r.verificacion === 'Rechazado');
+                if (!rech.length || !sst.done || rech.some((r) => enviaCorreccion(user, doc, s, r))) return 'Requiere corrección';
+                return 'Acción pendiente';
+              }
               if (responsable && s.key === primeroPorLlenar?.key) return 'Requiere tu atención';
               // actividad a su cargo todavía sin evidencia
-              if (!responsable && misAcciones.some((a) => a.def.key === s.key && subeEvidencia(user, doc, a.row) && !filaCorregida(a.row))) return 'Requiere corrección';
+              if (!responsable && misAcciones.some((a) => a.def.key === s.key && a.row.verificacion === 'Rechazado' && subeEvidencia(user, doc, a.row))) return 'Requiere corrección';
               if (!responsable && misAcciones.some((a) => a.def.key === s.key && subeEvidencia(user, doc, a.row) && !(a.row.evidencias || []).length)) return 'Requiere tu atención';
-              if (user.rol === 'verificador' && s.verifica && sst.done && res === 'Pendiente') return 'Requiere tu verificación';
+              if (user.rol === 'verificador' && s.verifica && pendienteVerificar(doc, s)) return 'Requiere tu verificación';
               if (user.rol === 'aprobador_final' && s.kind === 'aprobacion' && !sst.done && decisionVerificacion(doc)) return 'Requiere tu aprobación';
               return null;
             };
@@ -403,7 +437,7 @@ export default function CapaDetalle() {
             const color = res === 'Rechazado' ? 'rechazado' : sst.done ? (s.verifica && res !== 'Verificado' ? 'espera' : 'listo') : '';
             const turno = turnoDe(s, sst);
             return (
-              <button key={s.key} className={`step-item st-${info.code} ${color ? 'c-' + color : ''} ${turno ? 'turno' : ''} ${s.key === selKey ? 'sel' : ''}`} onClick={() => irA(s.key)}>
+              <button key={s.key} className={`step-item st-${info.code} ${color ? 'c-' + color : ''} ${turno && turno !== 'Acción pendiente' ? 'turno' : ''} ${s.key === selKey ? 'sel' : ''}`} onClick={() => irA(s.key)}>
                 <span className="step-dot">{sst.done ? <Check size={14} strokeWidth={3} /> : i}</span>
                 <span className="step-txt">
                   <span className="step-name"><b>{s.short}</b> {s.title}</span>
@@ -413,7 +447,7 @@ export default function CapaDetalle() {
                   <span className="step-chips">
                     <StatusChip info={info} small />
                     {s.verifica && sst.done && (() => { const vi = verifInfo(doc, s, today); return vi.label === 'Sin verificar' ? null : <span className={`chip sm s-verif s-${vi.resultado}`}>{vi.label}</span>; })()}
-                    {turno && <span className={`step-turno ${turno === 'Requiere corrección' ? 'bad' : ''}`}>{turno}</span>}
+                    {turno && <span className={`step-turno ${turno === 'Requiere corrección' ? 'bad' : turno === 'Acción pendiente' ? 'esp' : ''}`}>{turno}</span>}
                   </span>
                 </span>
               </button>
@@ -439,6 +473,7 @@ export default function CapaDetalle() {
               </div>
             </div>
             {editable ? <Guardado estado={saving} />
+              : propsVerif.soloRechazadas && def.tablas ? <Guardado estado={saving} />
               : st.done && !doc.cerrada && def.kind !== 'aprobacion'
                 ? <span className="saved"><Lock size={15} /> Completado · ya no se modifica</span>
                 : <span className="saved"><Eye size={15} /> Solo lectura</span>}
@@ -477,10 +512,8 @@ export default function CapaDetalle() {
               <span className="muted small">Solo lectura · lo llena el responsable de la {flow.label}.</span>
             ) : (
               <>
-                {filasSinCorregir(def, st).length
-                  ? <span className="foot-espera">Para volver a completar el paso falta corregir: {filasSinCorregir(def, st).map((r) => `«${r.actividad || 'sin nombre'}»${r.responsable ? ` (${r.responsable})` : ''}`).join(', ')}.</span>
-                  : <span className="muted small">Puedes llenar los pasos en cualquier orden. Al completarlo ya no se podrá modificar.</span>}
-                <button className="btn primary lg" disabled={filasSinCorregir(def, st).length > 0} onClick={async () => { const falta = faltaParaCompletar(def, st); if (falta) return notify(falta, 'err'); await flush(); return setConfirmar(true); }}><Check size={18} /> Completar paso</button>
+                <span className="muted small">Puedes llenar los pasos en cualquier orden. Al completarlo ya no se podrá modificar.</span>
+                <button className="btn primary lg" onClick={async () => { const falta = faltaParaCompletar(def, st); if (falta) return notify(falta, 'err'); await flush(); return setConfirmar(true); }}><Check size={18} /> Completar paso</button>
               </>
             )}
           </div>

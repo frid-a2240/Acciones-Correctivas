@@ -33,7 +33,7 @@ export const FLOWS = {
     ],
   },
 
-  
+
   W5H2: {
     key: 'W5H2',
     label: '5W+2H',
@@ -256,7 +256,8 @@ const masTardia = (fechas) => fechas.map(fechaValida).filter(Boolean).sort().pop
  */
 export function baseVerificacion(doc, def) {
   const st = doc.steps[def.key];
-  return masTardia([st?.fechaCompromiso, st?.fechaContestacion, ...filasDe(def, st).map((r) => r?.fecha)]) || hoy();
+  // …o desde que se envió la corrección de una actividad rechazada (r.corregidaFecha)
+  return masTardia([st?.fechaCompromiso, st?.fechaContestacion, ...filasDe(def, st).flatMap((r) => [r?.fecha, r?.corregidaFecha])]) || hoy();
 }
 /** Fecha límite del verificador para un paso */
 /** Días que tiene el verificador en este paso (contención: 3; los demás: VERIF_DIAS) */
@@ -307,19 +308,18 @@ export const huellaFila = (r = {}) => JSON.stringify([
   String(r.actividad || '').trim(), r.usuario || r.responsable || '', r.fecha || '', (Array.isArray(r.evidencias) ? r.evidencias : []).map((f) => f?.url).sort(),
 ]);
 /**
- * ¿La actividad rechazada ya se corrigió? Desde el rechazo debe cambiar algo: su responsable sube evidencia nueva,
- * o el responsable de la CAPA la modifica (o la elimina). Las rechazadas antes de esta regla no se bloquean.
+ * ¿La actividad rechazada ya tiene algo corregido? Desde el rechazo debe cambiar algo: su responsable sube evidencia nueva,
+ * o el responsable de la CAPA la modifica. Hasta entonces no se puede «Enviar corrección».
  */
 export const filaCorregida = (r) => r?.verificacion !== 'Rechazado' || r.huellaRechazo == null || huellaFila(r) !== r.huellaRechazo;
-/** Actividades rechazadas que todavía nadie corrige */
-export const filasSinCorregir = (def, st) => filasDe(def, st).filter((r) => !filaCorregida(r));
+/**
+ * Actividad rechazada: el paso NO se reabre (sigue completado). La corrige el responsable de la actividad
+ * (y el de la CAPA puede modificarla o eliminarla); su responsable la envía de nuevo a verificación.
+ */
+export const enviaCorreccion = (user, doc, def, row) => !!doc && !doc.cerrada && !!doc.steps[def.key]?.done && row?.verificacion === 'Rechazado'
+  && (esRespAccion(user, row) || user?.rol === 'admin' || (!row.usuario && esResponsable(user, doc)));
 /** Qué falta para poder completar el paso (texto), o null si ya se puede */
 export function faltaParaCompletar(def, st) {
-  const sinCorregir = filasSinCorregir(def, st);
-  if (sinCorregir.length) {
-    const lista = sinCorregir.map((r) => `«${r.actividad || 'sin nombre'}»${r.responsable ? ` (${r.responsable})` : ''}`).join(', ');
-    return `Para volver a completar ${def.short} primero se debe corregir la actividad rechazada ${lista}: que su responsable suba la evidencia corregida, o modifícala o elimínala.`;
-  }
   const faltan = Object.entries(def?.obligatorias || {})
     .filter(([tabla]) => !(Array.isArray(st?.data?.[tabla]) ? st.data[tabla] : []).some((r) => String(r?.actividad || '').trim()))
     .map(([, nombre]) => `una ${nombre}`);
@@ -352,7 +352,10 @@ export function verifInfo(doc, def, today = hoy()) {
   return { code, label: 'Por verificar', resultado: res, limite, plazo };
 }
 /** Pasos completados que el verificador aún no marca */
-export const porVerificar = (doc) => (doc.cerrada ? [] : pasosVerificables(doc).filter((d) => doc.steps[d.key].done && verifResultado(doc, d) === 'Pendiente'));
+/** ¿El paso tiene algo por verificar? (completado y sin marca, o con alguna actividad corregida esperando verificación) */
+export const pendienteVerificar = (doc, def) => !!doc.steps[def.key]?.done
+  && (verifResultado(doc, def) === 'Pendiente' || filasDe(def, doc.steps[def.key]).some((r) => (r.verificacion || 'Pendiente') === 'Pendiente'));
+export const porVerificar = (doc) => (doc.cerrada ? [] : pasosVerificables(doc).filter((d) => pendienteVerificar(doc, d)));
 export const pasosRechazados = (doc) => (doc.cerrada ? [] : pasosVerificables(doc).filter((d) => verifResultado(doc, d) === 'Rechazado'));
 export const todoVerificado = (doc) => pasosVerificables(doc).every((d) => doc.steps[d.key].done && verifResultado(doc, d) === 'Verificado');
 

@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, problemaAnalizar } from '../shared/flows.js';
+import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, huellaFila, problemaAnalizar } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -155,6 +155,15 @@ export async function normalizarDocs() {
       for (const t of ['acciones', 'correctivas', 'preventivas']) {
         for (const a of Array.isArray(st?.data?.[t]) ? st.data[t] : []) if (a && typeof a === 'object' && !a.id) a.id = nuevoIdFila();
       }
+    }
+    // Actividad rechazada: el paso ya no se reabre. Los que se reabrieron con la regla anterior vuelven a quedar
+    // completados; la actividad rechazada la corrige su responsable y la envía de nuevo a verificación.
+    for (const def of (FLOWS[doc.tipo]?.steps || []).filter((x) => x.tablas)) {
+      const st = doc.steps?.[def.key];
+      const rech = filasDe(def, st).filter((a) => a.verificacion === 'Rechazado');
+      if (!rech.length) continue;
+      for (const a of rech) if (a.huellaRechazo == null) a.huellaRechazo = huellaFila(a);
+      if (!st.done && st.antesRechazo) { Object.assign(st, { done: true, ...st.antesRechazo }); delete st.antesRechazo; }
     }
     if (doc.tipo === 'CAPA') {
       for (const def of FLOWS.CAPA.steps.filter((x) => x.tablas)) {

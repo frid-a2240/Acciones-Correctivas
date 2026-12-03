@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalendarClock, Clock, Fish, Lightbulb, ListChecks, Mail, MessageCircleQuestion, Paperclip, ShieldAlert, ShieldCheck, Users, Wand2, Wrench } from 'lucide-react';
+import { CalendarClock, Clock, Fish, Lightbulb, ListChecks, Mail, MessageCircleQuestion, Paperclip, Send, ShieldAlert, ShieldCheck, Users, Wand2, Wrench } from 'lucide-react';
 import { useApp } from '../ctx.js';
 import {
   CLASIFICACIONES, FLOWS, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, diasVerificacion, addDays, clasificacionesDe, decisionVerificacion,
@@ -164,7 +164,7 @@ const useVerificadores = () => {
 };
 
 /** Tabla de actividades con su verificación (solo el verificador) y su propia evidencia */
-function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia }) {
+function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir }) {
   const { user } = useApp();
   // cada quien quita solo los archivos que subió (el administrador, cualquiera)
   const quitaArchivo = (f) => user?.rol === 'admin' || !f.subidoPor || f.subidoPor === user?.nombre;
@@ -180,28 +180,43 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
       )),
     },
   ];
-  const fija = (r) => r.verificacion === 'Verificado';
+  // Paso completado con actividades rechazadas: el responsable de la CAPA solo modifica o elimina las rechazadas
+  const fija = (r) => r.verificacion === 'Verificado' || (!!soloRechazadas && r.verificacion !== 'Rechazado');
+  const editable = !readOnly || !!soloRechazadas;
   return (
     <ActionTable
       apilada
       rows={rows}
       onChange={onChange}
       columns={cols}
-      readOnly={readOnly}
+      readOnly={!editable}
       empty={empty}
       filaFija={fija}
+      sinAgregar={!!soloRechazadas}
       detalle={(r, i, setRow) => {
         // el responsable de esta actividad (aunque no llene la CAPA) sube aquí su evidencia
-        const propia = readOnly && !!puedeSubir?.(r);
+        const propia = !editable && !!puedeSubir?.(r);
         return (
         <>
           {propia && <div className="acc-mia"><Paperclip size={14} /> {r.verificacion === 'Rechazado' ? 'Esta actividad está a tu cargo y la rechazaron: sube aquí la evidencia corregida.' : 'Esta actividad está a tu cargo: sube aquí su evidencia cuando la realices.'}</div>}
           {r.verificacion === 'Rechazado' && r.verifComentario && (
             <div className="verif-motivo"><b>Rechazada:</b> {r.verifComentario}</div>
           )}
-          {r.verificacion === 'Rechazado' && (filaCorregida(r)
-            ? <div className="acc-corr ok">✓ Corregida · ya se puede volver a completar el paso.</div>
-            : <div className="acc-corr">Esperando corrección: {propia ? 'sube la evidencia corregida' : `${r.responsable || 'su responsable'} debe subir la evidencia corregida (o se puede modificar o eliminar la actividad)`}.</div>)}
+          {r.verificacion === 'Rechazado' && (() => {
+            // quien la corrige la envía de nuevo a verificación; los demás ven que está pendiente
+            const envia = !!puedeEnviar?.(r);
+            const lista = filaCorregida(r);
+            return (
+              <div className={`acc-corr ${envia && lista ? 'ok' : ''}`}>
+                <span>
+                  {envia
+                    ? (lista ? 'Listo: envía la corrección para que se verifique de nuevo.' : 'Sube la evidencia corregida y después presiona «Enviar corrección».')
+                    : `Acción pendiente por resolver de ${r.responsable || 'su responsable'}: la corrige y la envía de nuevo a verificación.${soloRechazadas ? ' Si hace falta, puedes modificarla o eliminarla.' : ''}`}
+                </span>
+                {envia && <button type="button" className="btn primary sm" disabled={!lista} onClick={() => onCorregir(r.id)}><Send size={14} /> Enviar corrección</button>}
+              </div>
+            );
+          })()}
           {r.verificacion !== 'Rechazado' && r.rechazoPrevio?.comentario && (
             <div className="verif-motivo previo"><b>Rechazo anterior{r.rechazoPrevio.fecha ? ` (${fmtFecha(r.rechazoPrevio.fecha)})` : ''}:</b> {r.rechazoPrevio.comentario}</div>
           )}
@@ -209,7 +224,7 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
             <span className="acc-evid-lbl"><Paperclip size={13} /> Evidencia de la {que} {i + 1}</span>
             <Evidencias
               compact
-              readOnly={(readOnly && !propia) || fija(r)}
+              readOnly={(!editable && !propia) || fija(r)}
               files={r.evidencias || []}
               puedeQuitar={quitaArchivo}
               onChange={(v) => (propia ? onEvidencia(r.id, v) : setRow({ evidencias: v }))}
@@ -231,7 +246,7 @@ function EvidenciaGeneral({ data, set, readOnly }) {
   );
 }
 
-export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia }) {
+export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir }) {
   const verificadores = useVerificadores();
   return (
     <>
@@ -240,7 +255,7 @@ export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, le
         title="Acciones de contención"
         desc={`Acciones inmediatas para contener el problema. Cada actividad lleva su propia evidencia. La verificación la marca ${verificadores}.`}
       >
-        <TablaActividades rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} puedeSubir={puedeSubir} onEvidencia={onEvidencia} />
+        <TablaActividades rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} puedeSubir={puedeSubir} onEvidencia={onEvidencia} soloRechazadas={soloRechazadas} puedeEnviar={puedeEnviar} onCorregir={onCorregir} />
       </Seccion>
       <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
       {!readOnly && <AvisoCorreo texto={`Al presionar «Completar paso» se envía un correo a cada responsable con sus acciones y se avisa a ${verificadores} para verificarlas.`} />}
@@ -386,9 +401,9 @@ export function PorquesStep({ data, set, doc, editable }) {
   );
 }
 
-export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia }) {
+export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir }) {
   const verificadores = useVerificadores();
-  const props = { readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia };
+  const props = { readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir };
   return (
     <>
       <Seccion icon={Wrench} title="Acciones correctivas" desc={`Acciones para eliminar la causa raíz. Cada actividad lleva su propia evidencia. Si una acción tiene fecha posterior a la fecha límite, la fecha límite de este paso se recorre a esa fecha. La verificación la marca ${verificadores}.`}>
@@ -403,12 +418,12 @@ export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado, 
   );
 }
 
-export function TratamientoStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia }) {
+export function TratamientoStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir }) {
   const verificadores = useVerificadores();
   return (
     <>
       <Seccion icon={ListChecks} title="Acciones de tratamiento" desc={`Acciones para atender la causa raíz. Cada actividad lleva su propia evidencia. Si una acción tiene fecha posterior a la fecha límite, la fecha límite de este paso se recorre a esa fecha. La verificación la marca ${verificadores}.`}>
-        <TablaActividades readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} puedeSubir={puedeSubir} onEvidencia={onEvidencia} que="acción de tratamiento" rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} />
+        <TablaActividades readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} puedeSubir={puedeSubir} onEvidencia={onEvidencia} soloRechazadas={soloRechazadas} puedeEnviar={puedeEnviar} onCorregir={onCorregir} que="acción de tratamiento" rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} />
       </Seccion>
       <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
       {!readOnly && <AvisoCorreo texto={`Al presionar «Completar paso» se envía un correo a cada responsable con sus acciones y se avisa a ${verificadores}, que tiene ${VERIF_DIAS} días para verificar, contados desde la fecha límite de este paso (o desde la fecha de la acción más tardía, si es posterior).`} />}

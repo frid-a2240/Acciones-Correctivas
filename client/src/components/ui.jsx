@@ -106,7 +106,7 @@ export function PersonInput({ value, onChange, onPick, placeholder = 'Nombre', .
  * apilada: la primera columna (la actividad) va arriba a todo lo ancho y los demás datos abajo, cada uno con su
  * etiqueta. Así los correos y las fechas tienen espacio y no se enciman.
  */
-export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar acción', empty = 'Aún no hay acciones.', readOnly, detalle, filaFija, sinQuitar, apilada }) {
+export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar acción', empty = 'Aún no hay acciones.', readOnly, detalle, filaFija, sinQuitar, apilada, sinAgregar }) {
   const tpl = (apilada ? columns.slice(1) : columns).map((c) => c.w || '1fr').join(' ') + (readOnly || apilada ? '' : ' 40px');
   const set = (i, patch) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const add = () => onChange([
@@ -175,7 +175,7 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
         </div>
       ))}
       {!rows.length && <div className="atable-empty">{empty}</div>}
-      {!readOnly && <button type="button" className="btn-add" onClick={add}><Plus size={16} /> {addLabel}</button>}
+      {!readOnly && !sinAgregar && <button type="button" className="btn-add" onClick={add}><Plus size={16} /> {addLabel}</button>}
     </div>
   );
 }
