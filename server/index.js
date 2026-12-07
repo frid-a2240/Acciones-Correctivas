@@ -78,7 +78,7 @@ function log(doc, user, accion, comentario) {
 
 /** Notificación en la app + correo (el correo sale en segundo plano) */
 async function avisar({ para, titulo, mensaje, doc, extra = '' }) {
-  const lista = [...new Set((para || []).filter(Boolean).map((e) => e.trim().toLowerCase()))];
+  const lista = [...new Set((para || []).filter(Boolean).map((e) => String(e).trim().toLowerCase()).filter(Boolean))];
   for (const e of lista) {
     await q('INSERT INTO notifications (email, titulo, mensaje, capa_id) VALUES ($1, $2, $3, $4)', [e, titulo, mensaje, doc?.id ?? null]);
   }
@@ -119,7 +119,34 @@ async function auth(req, res, next) {
 const LIBRES_PENDIENTE = new Set(['/api/me', '/api/me/primer-ingreso', '/api/logout']);
 
 const roles = (...rs) => (req, res, next) => (rs.includes(req.user.rol) ? next() : fail(res, 403, 'No tienes permiso para esta acción.'));
+
+// ---------- un cambio a la vez por CAPA ----------
+// Cada cambio lee la CAPA completa, la modifica y la guarda entera. Si llegan dos al mismo tiempo (dos personas,
+// o dos guardados automáticos de la misma pantalla), se atienden en fila: así ninguno borra lo que guardó el otro.
+const colas = new Map();
+function turno(clave) {
+  const antes = colas.get(clave) || Promise.resolve();
+  let soltar;
+  const mio = new Promise((r) => { soltar = r; });
+  const cola = antes.then(() => mio);
+  colas.set(clave, cola);
+  return antes.then(() => () => { soltar(); if (colas.get(clave) === cola) colas.delete(clave); });
+}
+async function enTurno(clave, fn) {
+  const soltar = await turno(clave);
+  try { return await fn(); } finally { soltar(); }
+}
+const claveCapa = (id) => `capa:${Number(id) || 0}`;
+
 async function withCapa(req, res, next) {
+  if (req.method !== 'GET') {
+    // espera su turno; lo suelta cuando ya respondió
+    const soltar = await turno(claveCapa(req.params.id));
+    let suelto = false;
+    const fin = () => { if (!suelto) { suelto = true; soltar(); } };
+    res.on('finish', fin);
+    res.on('close', fin);
+  }
   const doc = await getCapa(req.params.id);
   if (!doc) return fail(res, 404, 'No se encontró la CAPA.');
   if (!puedeVer(req.user, doc)) return fail(res, 403, 'Esta CAPA no está a tu cargo.');
@@ -186,9 +213,12 @@ function limitar(nombre, max, minutos) {
     if (lista.length >= max) return fail(res, 429, 'Demasiados intentos. Espera unos minutos y vuelve a intentar.');
     lista.push(ahora);
     intentos.set(clave, lista);
+    req.claveIntentos = clave;
     next();
   };
 }
+/** Entró bien: sus intentos no cuentan (solo los fallidos bloquean) */
+const olvidarIntentos = (req) => { if (req.claveIntentos) intentos.delete(req.claveIntentos); };
 setInterval(() => {
   const limite = Date.now() - 60 * 60_000;
   for (const [k, l] of intentos) if (!l.some((t) => t > limite)) intentos.delete(k);
@@ -207,6 +237,7 @@ app.post('/api/login', limitar('login', 10, 15), async (req, res) => {
   // con correo compartido entra a la cuenta cuya contraseña coincide
   const u = (await cuentasDe(usuario ?? email)).find((x) => x.activo && checkPass(password || '', x.pass));
   if (!u) return fail(res, 400, 'Usuario o contraseña incorrectos.');
+  olvidarIntentos(req);
   await q('UPDATE users SET ultimo_acceso = NOW() WHERE id = $1', [u.id]);
   res.json({ token: await nuevaSesion(u), user: pub(u) });
 });
@@ -256,6 +287,7 @@ app.post('/api/recuperar/confirmar', limitar('confirmar', 10, 15), async (req, r
   }
   await q('UPDATE users SET pass = $1, reset_hash = NULL, reset_expira = NULL, reset_intentos = 0, primera_vez = FALSE, ultimo_acceso = NOW() WHERE id = $2', [hashPass(nueva), u.id]);
   await q('DELETE FROM sessions WHERE user_id = $1', [u.id]); // se cierran las sesiones abiertas en otros equipos
+  olvidarIntentos(req);
   enviarCorreo({
     to: [u.email],
     subject: 'Tu contraseña se cambió · CAPA ISP',
@@ -300,18 +332,21 @@ app.post('/api/me/primer-ingreso', auth, async (req, res) => {
   const upd = await one('UPDATE users SET email = COALESCE($1, email), pass = COALESCE($2, pass), primera_vez = FALSE WHERE id = $3 RETURNING *', [email, pass, u.id]);
   if (email) {
     // CAPAs abiertas donde ya era responsable pero aún no tenía correo: desde ahora le llegan los avisos
-    for (const doc of await allCapas()) {
-      if (doc.cerrada) continue;
-      let cambio = false;
-      const suya = upd.usuario ? doc.header.responsableUsuario === upd.usuario : doc.header.responsable === upd.nombre;
-      if (suya && !doc.header.responsableCorreo) { doc.header.responsableCorreo = email; cambio = true; }
-      // actividades a su cargo que aún no tenían correo
-      for (const def of flowOf(doc).steps) {
-        for (const a of filasDe(def, doc.steps[def.key])) {
-          if (upd.usuario && a.usuario === upd.usuario && !a.correo) { a.correo = email; cambio = true; }
+    for (const { id } of await allCapas()) {
+      await enTurno(claveCapa(id), async () => {
+        const doc = await getCapa(id);
+        if (!doc || doc.cerrada) return;
+        let cambio = false;
+        const suya = upd.usuario ? doc.header.responsableUsuario === upd.usuario : doc.header.responsable === upd.nombre;
+        if (suya && !doc.header.responsableCorreo) { doc.header.responsableCorreo = email; cambio = true; }
+        // actividades a su cargo que aún no tenían correo
+        for (const def of flowOf(doc).steps) {
+          for (const a of filasDe(def, doc.steps[def.key])) {
+            if (upd.usuario && a.usuario === upd.usuario && !a.correo) { a.correo = email; cambio = true; }
+          }
         }
-      }
-      if (cambio) await saveCapa(doc);
+        if (cambio) await saveCapa(doc);
+      });
     }
     enviarCorreo({
       to: [email],
@@ -402,7 +437,15 @@ app.post('/api/upload', auth, upload.single('file'), (req, res) => {
   const nombre = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
   res.json({ nombre, url: `/uploads/${req.file.filename}`, tam: req.file.size, tipo: req.file.mimetype, subidoPor: req.user.nombre, fecha: hoy() });
 });
-app.use('/uploads', express.static(UPLOADS_DIR));
+// Solo imágenes, PDF, texto y video se abren en el navegador; lo demás (incluido un HTML o SVG) se descarga.
+// Así un archivo subido nunca puede ejecutar código dentro del sistema.
+const SE_ABREN = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.pdf', '.txt', '.mp4', '.webm']);
+app.use('/uploads', express.static(UPLOADS_DIR, {
+  setHeaders: (res, archivo) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    if (!SE_ABREN.has(path.extname(archivo).toLowerCase())) res.set('Content-Disposition', 'attachment');
+  },
+}));
 
 // ---------- firmas ----------
 app.use('/firmas', express.static(FIRMAS_DIR));
@@ -451,9 +494,12 @@ app.post('/api/capas', auth, roles(...CREAN_CAPAS), async (req, res) => {
   const header = { ...recibido, ...resp };
   const doc = nuevoDoc(tipo, header, req.user.nombre);
   doc.creadoPorEmail = req.user.email;
-  doc.folio = await nextFolio(tipo, doc.header.fechaEmision);
   log(doc, req.user, `Registró la ${FLOWS[tipo].label}`);
-  doc.id = await insertCapa(doc);
+  // el folio se calcula y se guarda en turno: dos registros al mismo tiempo no toman el mismo número
+  doc.id = await enTurno('folio', async () => {
+    doc.folio = await nextFolio(tipo, doc.header.fechaEmision);
+    return insertCapa(doc);
+  });
   const h = doc.header;
   await avisar({
     para: [h.responsableCorreo],
@@ -519,7 +565,7 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
   res.json(doc);
 });
 
-const CAMPOS_VERIF = ['verificacion', 'verifComentario', 'verificadoPor', 'verificadoFecha', 'rechazoPrevio', 'huellaRechazo'];
+const CAMPOS_VERIF = ['verificacion', 'verifComentario', 'verificadoPor', 'verificadoFecha', 'rechazoPrevio', 'huellaRechazo', 'corregidaFecha', 'corregidaPor'];
 /** Conserva la verificación de cada fila. Una Verificada no se puede cambiar ni quitar; una Rechazada se puede corregir o eliminar. */
 function conservarVerificacion(nuevas, previas, user) {
   const prev = (Array.isArray(previas) ? previas : []).filter((a) => a?.id);
@@ -917,7 +963,8 @@ app.post('/api/capas/:id/steps/:key/reopen', auth, withCapa, withStep, async (re
 app.post('/api/capas/:id/aprobar', auth, roles('aprobador_final', 'admin'), withCapa, noCerrada, async (req, res) => {
   const doc = req.doc;
   const flow = flowOf(doc);
-  const { decision, comentario = '' } = req.body || {};
+  const decision = req.body?.decision;
+  const comentario = String(req.body?.comentario ?? '');
   if (!['aprobada', 'rechazada'].includes(decision)) return fail(res, 400, 'Decisión no válida.');
   if (decision === 'rechazada' && !comentario.trim()) return fail(res, 400, 'Escribe el motivo del rechazo.');
   if (!decisionVerificacion(doc)) return fail(res, 400, 'Primero debe quedar todo verificado por el verificador.');
@@ -984,26 +1031,28 @@ async function recordarVerificador(doc, t) {
 
 async function revisarVencidos() {
   const t = hoy();
-  for (const doc of await allCapas()) {
-    if (doc.cerrada || doc.demo) continue;
-    await recordarVerificador(doc, t);
-    const venc = pasosVencidos(doc, t);
-    if (!venc.length) continue;
-    if (doc.ultimoRecordatorio && diffDays(doc.ultimoRecordatorio, t) < RECORDATORIO_CADA) continue;
-    const dias = diffDays(doc.header.fechaEmision, t);
-    const kinds = new Set(venc.map((s) => s.kind));
-    const para = [doc.header.responsableCorreo];
-    if (kinds.has('verificacion')) para.push(...await correosRol('verificador'));
-    if (kinds.has('aprobacion')) para.push(...await correosRol('aprobador_final'));
-    await avisar({
-      para,
-      titulo: `${doc.folio} · Han pasado ${dias} días y hay pasos sin llenar`,
-      mensaje: `Han pasado ${dias} días desde la emisión de la ${doc.folio} y no se ha llenado: ${venc.map((s) => `${s.short} ${s.title} (vencía ${fmtFecha(doc.steps[s.key].fechaCompromiso)})`).join(', ')}.`,
-      doc,
-    });
-    doc.ultimoRecordatorio = t;
-    await saveCapa(doc);
-  }
+  for (const { id } of await allCapas()) await enTurno(claveCapa(id), () => recordarCapa(id, t));
+}
+async function recordarCapa(id, t) {
+  const doc = await getCapa(id);
+  if (!doc || doc.cerrada || doc.demo) return;
+  await recordarVerificador(doc, t);
+  const venc = pasosVencidos(doc, t);
+  if (!venc.length) return;
+  if (doc.ultimoRecordatorio && diffDays(doc.ultimoRecordatorio, t) < RECORDATORIO_CADA) return;
+  const dias = diffDays(doc.header.fechaEmision, t);
+  const kinds = new Set(venc.map((s) => s.kind));
+  const para = [doc.header.responsableCorreo];
+  if (kinds.has('verificacion')) para.push(...await correosRol('verificador'));
+  if (kinds.has('aprobacion')) para.push(...await correosRol('aprobador_final'));
+  await avisar({
+    para,
+    titulo: `${doc.folio} · Han pasado ${dias} días y hay pasos sin llenar`,
+    mensaje: `Han pasado ${dias} días desde la emisión de la ${doc.folio} y no se ha llenado: ${venc.map((s) => `${s.short} ${s.title} (vencía ${fmtFecha(doc.steps[s.key].fechaCompromiso)})`).join(', ')}.`,
+    doc,
+  });
+  doc.ultimoRecordatorio = t;
+  await saveCapa(doc);
 }
 const revisarSeguro = () => revisarVencidos().catch((e) => console.error('[recordatorios]', e.message));
 

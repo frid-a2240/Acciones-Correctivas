@@ -1,5 +1,5 @@
 // Cálculo de indicadores clave del sistema CAPA (funciones puras, sin React)
-import { FLOWS, capaEstado, diffDays, hoy, pasoATiempo, stepInfo } from '../../shared/flows.js';
+import { FLOWS, capaEstado, decisionVerificacion, diffDays, hoy, pasoATiempo, stepInfo } from '../../shared/flows.js';
 
 export const SERIES = [
   { key: 'CAPA', label: 'CAPA', color: '#2f5fbf' },
@@ -98,6 +98,8 @@ export function calcular(capasTodas, { periodo = '12', tipo = 'todas' } = {}) {
       let ok = 0;
       for (const c of capas.filter((x) => x.tipo === s.key)) {
         const st = c.steps[def.key];
+        // la aprobación solo puede atrasarse cuando ya está todo verificado (antes nadie puede aprobar)
+        if (def.kind === 'aprobacion' && !st?.done && !decisionVerificacion(c)) continue;
         if (st?.done) { evaluados += 1; if (pasoATiempo(st)) ok += 1; } else if (stepInfo(def, st, today, c.cerrada).code === 'overdue') evaluados += 1;
       }
       return { key: def.key, label: `${def.short} · ${def.title}`, short: def.short, evaluados, ok, pct: pct(ok, evaluados) };

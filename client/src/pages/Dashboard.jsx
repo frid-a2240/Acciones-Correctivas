@@ -197,7 +197,9 @@ export default function Dashboard() {
       }
     } else if (puedeAprobar(user) && c._estado.code === 'aprobacion') {
       pushPaso(defDe(flow.aprobKey), { txt: 'Aprobar o rechazar', tipo: 'aprob', icon: <ThumbsUp size={15} /> });
-    } else if (mio(c)) {
+    }
+    // Si además es el responsable de la CAPA (también puede serlo el verificador o un aprobador), su paso por llenar
+    if (mio(c)) {
       const def = flow.steps.find((s) => !c.steps[s.key].done && s.kind !== 'verificacion' && s.kind !== 'aprobacion');
       if (def) pushPaso(def, { txt: `${c.steps[def.key].verificacion?.resultado === 'Rechazado' ? 'Corregir' : 'Llenar'} ${def.short} · ${def.title}`, tipo: 'llenar', icon: <ClipboardList size={15} /> });
     }
