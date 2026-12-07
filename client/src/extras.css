@@ -590,3 +590,7 @@ fieldset.ro .del-txt { display: none; }
 .acc-corr { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .acc-corr > span { flex: 1; min-width: 200px; }
 .step-turno.esp { background: #e89a1c; }
+
+/* paso completado con una acción rechazada a tu cargo: abajo va «Enviar corrección» (en lugar de «Completar paso») */
+.foot-corr { flex: 1 1 100%; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; background: #fff6e6; color: #8a5a00; font-size: 13.5px; }
+.foot-corr > span { flex: 1; min-width: 220px; }

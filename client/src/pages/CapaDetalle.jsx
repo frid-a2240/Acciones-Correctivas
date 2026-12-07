@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Award, Check, ChevronDown, CircleAlert, ClipboardList, Cloud, CloudCheck, Eye, FileText, Fish, History, Lightbulb, ListChecks, LoaderCircle,
-  Lock, RotateCcw, Shield, ShieldCheck, Trash2, TriangleAlert, Users,
+  Lock, RotateCcw, Send, Shield, ShieldCheck, Trash2, TriangleAlert, Users,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useApp, puedeAprobar } from '../ctx.js';
@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, capaEstado, diffDays, enviaCorreccion, esResponsable, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -286,6 +286,8 @@ export default function CapaDetalle() {
   const ajena = user.rol !== 'admin' && !esResponsable(user, doc);
   // actividades a cargo de este usuario (de las que sube la evidencia)
   const misAcciones = accionesDe(user, doc);
+  // paso ya completado con acciones rechazadas que este usuario corrige: abajo, en lugar de «Completar paso», «Enviar corrección»
+  const misRechazadas = st.done && !doc.cerrada ? filasDe(def, st).filter((r) => enviaCorreccion(user, doc, def, r)) : [];
 
   return (
     <div className="page capa">
@@ -502,6 +504,21 @@ export default function CapaDetalle() {
             {st.done ? (
               <>
                 <span className="done-txt"><Check size={17} /> Completado el {fmtFecha(st.fechaContestacion)}{st.completadoPor ? ` por ${st.completadoPor}` : ''}</span>
+                {misRechazadas.length > 0 && (() => {
+                  const una = misRechazadas.length === 1 ? misRechazadas[0] : null;
+                  const lista = !!una && filaCorregida(una);
+                  return (
+                    <div className="foot-corr">
+                      <span>
+                        <b>{una ? `Acción rechazada a tu cargo: «${una.actividad || 'sin nombre'}».` : `Tienes ${misRechazadas.length} acciones rechazadas a tu cargo.`}</b>{' '}
+                        El paso no se vuelve a completar: {una
+                          ? (lista ? 'envía la corrección para que se verifique de nuevo.' : 'primero sube la evidencia corregida (o modifica la acción) y después envía la corrección.')
+                          : 'en cada una sube la evidencia corregida y presiona «Enviar corrección».'}
+                      </span>
+                      {una && <button className="btn primary" disabled={!lista} onClick={() => propsVerif.onCorregir(una.id)}><Send size={17} /> Enviar corrección</button>}
+                    </div>
+                  );
+                })()}
                 {user.rol !== 'admin' || def.kind === 'registro' ? null
                   : doc.cerrada ? (def.kind === 'aprobacion' && <button className="link" onClick={reabrir}>Reabrir CAPA</button>)
                     : <button className="link" onClick={reabrir} title="Solo el administrador puede reabrir un paso completado">Reabrir paso</button>}
