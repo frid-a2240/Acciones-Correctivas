@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
-  q, one, initDb, UPLOADS_DIR, FIRMAS_DIR, asignarFirmasIniciales, hashPass, checkPass, getCapa, allCapas, insertCapa, saveCapa, nextFolio, seed,
+  q, one, initDb, UPLOADS_DIR, FIRMAS_DIR, asignarFirmasIniciales, renombrarUsuarios, hashPass, checkPass, getCapa, allCapas, insertCapa, saveCapa, nextFolio, seed,
   normalizarDocs,
 } from './db.js';
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
@@ -330,7 +330,7 @@ app.get('/api/admin/usuarios', auth, roles('admin'), async (req, res) => res.jso
 const USUARIO_RE = /^[a-z0-9][a-z0-9._-]{2,39}$/i;
 /** Valida usuario y correo (únicos). Regresa el texto del error o null. */
 async function validaUsuario({ usuario, email, rol }, id = 0) {
-  if (!USUARIO_RE.test(usuario)) return 'El usuario debe tener de 3 a 40 letras, números, puntos o guiones (ej. 204563 o n.valdez).';
+  if (!USUARIO_RE.test(usuario)) return 'El usuario debe tener de 3 a 40 letras, números, puntos o guiones (ej. 204563 o admin.isp).';
   if (await one('SELECT id FROM users WHERE LOWER(usuario) = LOWER($1) AND id <> $2', [usuario, id])) return 'Ya existe otra persona con ese usuario.';
   if (email && !correoValido(email)) return 'El correo no es válido.';
   if (email && await correoOcupado(email, id, rol)) return 'Ya existe otra persona con ese correo.';
@@ -1029,6 +1029,7 @@ app.use((err, req, res, next) => {
 try {
   await initDb();
   await seed();
+  await renombrarUsuarios();
   await asignarFirmasIniciales();
   await normalizarDocs();
 } catch (e) {

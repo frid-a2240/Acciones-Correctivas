@@ -66,7 +66,7 @@ function UsuarioForm({ u, onClose, onSaved }) {
     <Modal title={u ? 'Editar usuario' : 'Nuevo usuario'} onClose={onClose}>
       <form onSubmit={guardar} className="form-grid">
         <Field label="Nombre completo *"><input value={f.nombre} onChange={(e) => set({ nombre: e.target.value })} autoFocus /></Field>
-        <Field label="Usuario *" hint="Con esto entra: su número de control (ej. 204563) o un usuario como n.valdez.">
+        <Field label="Usuario *" hint="Con esto entra: su número de control (ej. 204563) o un usuario como admin.isp.">
           <input value={f.usuario} onChange={(e) => set({ usuario: e.target.value.trim() })} autoCapitalize="none" spellCheck={false} />
         </Field>
         <Field label="Número de control"><input value={f.numeroEmpleado} onChange={(e) => set({ numeroEmpleado: e.target.value })} /></Field>

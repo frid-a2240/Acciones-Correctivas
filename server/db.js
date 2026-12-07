@@ -107,9 +107,9 @@ export async function initDb() {
  */
 export async function asignarFirmasIniciales() {
   const mapa = [
-    ['j.samaniego', 'jesus.png'],
-    ['i.mojica', 'israel.png'],
-    ['n.valdez', 'nadia.png'],
+    ['204726', 'jesus.png'],
+    ['202326', 'israel.png'],
+    ['204851', 'nadia.png'],
   ];
   for (const [usuario, archivo] of mapa) {
     if (!fs.existsSync(path.join(FIRMAS_DIR, archivo))) continue;
@@ -117,6 +117,32 @@ export async function asignarFirmasIniciales() {
   }
 }
 
+/** Verificador y aprobadores: antes entraban con un usuario (n.valdez…); ahora con su número de control. */
+export const USUARIOS_RENOMBRADOS = { 'n.valdez': '204851', 'j.samaniego': '204726', 'i.mojica': '202326' };
+
+/** Cambia su usuario de entrada (si el número de control no lo tiene ya otra cuenta). Se corre en cada arranque. */
+export async function renombrarUsuarios() {
+  for (const [viejo, nuevo] of Object.entries(USUARIOS_RENOMBRADOS)) {
+    const u = await one('SELECT id FROM users WHERE LOWER(usuario) = $1', [viejo]);
+    if (!u) continue;
+    if (await one('SELECT id FROM users WHERE LOWER(usuario) = $1', [nuevo])) {
+      console.warn(`  Aviso: no se cambió el usuario ${viejo} a ${nuevo} porque ya existe otra cuenta con ${nuevo}.`);
+      continue;
+    }
+    await q('UPDATE users SET usuario = $1, numero_empleado = COALESCE(numero_empleado, $1) WHERE id = $2', [nuevo, u.id]);
+    console.log(`  Usuario ${viejo} ahora entra como ${nuevo}`);
+  }
+}
+
+/** En las CAPAs, el responsable o el de una actividad guardado con el usuario anterior pasa al nuevo. */
+function renombrarEnDoc(x) {
+  if (Array.isArray(x)) { x.forEach(renombrarEnDoc); return; }
+  if (!x || typeof x !== 'object') return;
+  for (const [k, v] of Object.entries(x)) {
+    if (typeof v === 'string' && /(^u|U)suario$/.test(k) && USUARIOS_RENOMBRADOS[v.toLowerCase()]) x[k] = USUARIOS_RENOMBRADOS[v.toLowerCase()];
+    else if (v && typeof v === 'object') renombrarEnDoc(v);
+  }
+}
 
 /**
  * Ajusta CAPAs guardadas con reglas anteriores (se corre en cada arranque; solo guarda si algo cambia):
@@ -126,6 +152,8 @@ export async function asignarFirmasIniciales() {
 export async function normalizarDocs() {
   for (const doc of await allCapas()) {
     const antes = JSON.stringify(doc);
+    renombrarEnDoc(doc.header);
+    renombrarEnDoc(doc.steps);
     const h = doc.header;
     if (doc.tipo === 'CAPA' && /^No conformidad (mayor|menor)$/i.test(h.clasificacion || '')) {
       h.clasificacion = `${AUDITORIA} · No conformidad ${h.clasificacion.split(' ').pop().toLowerCase()}`;

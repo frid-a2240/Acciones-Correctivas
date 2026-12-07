@@ -14,7 +14,7 @@ import './env.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { q, one, initDb, hashPass, pool } from './db.js';
+import { q, one, initDb, hashPass, pool, USUARIOS_RENOMBRADOS } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const archivo = process.argv[2] || path.join(__dirname, '..', 'data', 'usuarios-iniciales.json');
@@ -30,6 +30,8 @@ const cuenta = { nuevos: 0, actualizados: 0, convertidos: 0, especiales: 0, borr
 const porUsuario = (u) => one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1)', [u]);
 
 for (const e of datos.especiales || []) {
+  // verificador y aprobadores ahora entran con su número de control, aunque el archivo traiga el usuario anterior
+  if (USUARIOS_RENOMBRADOS[e.usuario.toLowerCase()]) e.usuario = USUARIOS_RENOMBRADOS[e.usuario.toLowerCase()];
   let u = await porUsuario(e.usuario);
   if (!u && e.legacyEmail) u = await one('SELECT * FROM users WHERE LOWER(email) = LOWER($1) AND usuario IS NULL', [e.legacyEmail]);
   const comunes = [e.nombre, e.usuario, e.numeroEmpleado || null, e.departamento || '', e.puesto || '', e.rol];
