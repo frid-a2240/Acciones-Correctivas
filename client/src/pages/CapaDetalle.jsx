@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, puedeEliminar, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -308,7 +308,7 @@ export default function CapaDetalle() {
           </div>
           <div className="capa-actions">
             <Link to={`/capa/${id}/reporte`} className="btn ghost"><FileText size={17} /> Reporte</Link>
-            {user.rol === 'admin' && <button className="icon-btn" onClick={eliminar} title="Eliminar"><Trash2 size={17} /></button>}
+            {puedeEliminar(user) && <button className="icon-btn" onClick={eliminar} title="Eliminar"><Trash2 size={17} /></button>}
           </div>
         </div>
         <div className="capa-meta">

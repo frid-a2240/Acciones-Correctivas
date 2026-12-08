@@ -11,7 +11,7 @@ import {
 } from './db.js';
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
-  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, problemaAnalizar,
+  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, puedeEliminar, problemaAnalizar,
   clasificacionesDe, fuentesDe, esRespAccion, esResponsable, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
@@ -994,8 +994,10 @@ app.post('/api/capas/:id/aprobar', auth, roles('aprobador_final', 'admin'), with
   res.json(doc);
 });
 
-app.delete('/api/capas/:id', auth, roles('admin'), withCapa, async (req, res) => {
+app.delete('/api/capas/:id', auth, withCapa, async (req, res) => {
+  if (!puedeEliminar(req.user)) return fail(res, 403, 'No tienes permiso para eliminar CAPAs.');
   await q('DELETE FROM capas WHERE id = $1', [req.doc.id]);
+  console.log(`[eliminada] ${req.doc.folio} por ${req.user.nombre} (${req.user.usuario})`);
   res.json({ ok: true });
 });
 

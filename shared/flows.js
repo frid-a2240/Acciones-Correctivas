@@ -71,6 +71,7 @@ export const CLASIFICACIONES = {
   ],
   W5H2: ['Oportunidad de mejora', 'Observación'],
 };
+
 /** Lista plana de clasificaciones válidas para un tipo */
 export const clasificacionesDe = (tipo) => (CLASIFICACIONES[tipo] || []).flatMap((c) => (typeof c === 'string' ? [c] : c.opciones));
 /** ¿La clasificación es un hallazgo de auditoría (No conformidad mayor / menor)? */
@@ -435,6 +436,9 @@ const mismo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(
 // Quién puede emitir CAPAs y 5W+2H: el verificador (Nadia) y los aprobadores finales (Jesús e Israel)
 export const CREAN_CAPAS = ['verificador', 'aprobador_final'];
 export const puedeCrear = (user) => CREAN_CAPAS.includes(user?.rol);
+// Quién puede eliminar CAPAs y 5W+2H: el administrador y estos usuarios (por su número de control). 204851: Nadia
+export const ELIMINAN_CAPAS = ['204851'];
+export const puedeEliminar = (user) => !!user && (user.rol === 'admin' || ELIMINAN_CAPAS.includes(String(user.usuario || '').toLowerCase()));
 // El límite de cierre de la CAPA solo lo ven verificador, aprobadores y administrador: a los participantes
 // los confunde (cada fase tiene su propia fecha límite)
 export const verCierre = (user) => !!user && user.rol !== 'participante';
