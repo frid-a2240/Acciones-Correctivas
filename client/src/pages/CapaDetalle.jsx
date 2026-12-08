@@ -121,6 +121,7 @@ export default function CapaDetalle() {
   }, [celebra]);
   const pend = useRef({});
   const hdrPatch = useRef({});
+  const stepPatch = useRef({}); // por paso: solo los campos que cambiaste (para no borrar lo que otro responsable llenó al mismo tiempo)
   const ocupado = useRef(0); // guardados / acciones en curso
   const visto = useRef(''); // la última versión completa que llegó del servidor
   const histN = useRef(0);
@@ -228,10 +229,21 @@ export default function CapaDetalle() {
     steps: Object.fromEntries(Object.entries(d.steps).map(([k, s]) => [k, { ...s, fechaCompromiso: srv.steps[k].fechaCompromiso, fechaContestacion: srv.steps[k].fechaContestacion, verificacion: srv.steps[k].verificacion }])),
   }));
 
+  // Se envía solo lo que cambió en este paso: si dos responsables llenan el mismo paso a la vez
+  // (cada uno un campo distinto), no se borran lo del otro.
   const setStepData = (key, data) => {
+    const antes = doc.steps[key].data || {};
     setDoc((d) => ({ ...d, steps: { ...d.steps, [key]: { ...d.steps[key], data } } }));
+    const cambios = (stepPatch.current[key] ||= {});
+    for (const k of Object.keys(data)) if (data[k] !== antes[k]) cambios[k] = data[k];
     const ruta = doc.steps[key].done ? `/capas/${id}/steps/${key}/rechazadas` : `/capas/${id}/steps/${key}`;
-    schedule(`s:${key}`, async () => tomarFechas(await api(ruta, { method: 'PATCH', body: { data } })));
+    schedule(`s:${key}`, async () => {
+      const body = stepPatch.current[key] || {};
+      delete stepPatch.current[key];
+      if (!Object.keys(body).length) return;
+      try { tomarFechas(await api(ruta, { method: 'PATCH', body: { data: body } })); }
+      catch (e) { stepPatch.current[key] = { ...body, ...(stepPatch.current[key] || {}) }; throw e; } // si falla, se reintenta con el siguiente cambio
+    });
   };
 
   const setHeader = (patch) => {
