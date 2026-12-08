@@ -7,7 +7,7 @@ import { RegistroForm } from '../components/steps.jsx';
 import { FLOWS, clasificacionesDe, fuentesDe, hoy, puedeCrear } from '../../../shared/flows.js';
 
 export default function NuevaCapa() {
-  const { user, notify, loadUsers } = useApp();
+  const { user, users, notify, loadUsers } = useApp();
   const nav = useNavigate();
   const [tipo, setTipo] = useState('CAPA');
   const [folio, setFolio] = useState('');
@@ -41,6 +41,8 @@ export default function NuevaCapa() {
     if (!h.descripcion.trim()) { setError('Describe la no conformidad para continuar.'); return; }
     if (!h.clasificacion) { setError('Elige la clasificación.'); return; }
     if (!h.responsableUsuario) { setError('Elige al responsable de la lista (escribe su nombre o número de control).'); return; }
+    const elegido = users.find((u) => u.usuario === h.responsableUsuario);
+    if (elegido && !elegido.email) { setError(`${elegido.nombre} aún no registra su correo: no se le puede asignar hasta que entre por primera vez y lo registre.`); return; }
     setBusy(true);
     setError('');
     try {

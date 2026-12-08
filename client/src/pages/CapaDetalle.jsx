@@ -1,17 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Award, Check, ChevronDown, CircleAlert, ClipboardList, Cloud, CloudCheck, Eye, FileText, Fish, History, Lightbulb, ListChecks, LoaderCircle,
+  ArrowLeft, Award, CalendarClock, Check, ChevronDown, CircleAlert, ClipboardList, Cloud, CloudCheck, Eye, FileText, Fish, History, Lightbulb, ListChecks, LoaderCircle,
   Lock, RotateCcw, Send, Shield, ShieldCheck, Trash2, TriangleAlert, Users,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useApp, puedeAprobar } from '../ctx.js';
-import { EstadoPill, Modal, StatusChip } from '../components/ui.jsx';
+import { DateInput, EstadoPill, Modal, StatusChip } from '../components/ui.jsx';
 import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, puedeEliminar, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, puedeEliminar, editaFechas, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -52,6 +52,56 @@ function Guardado({ estado }) {
   return <span className="saved"><Cloud size={15} /> Se guarda solo</span>;
 }
 
+/** Ajuste de fechas (solo Nadia): emisión, contestación de los pasos completados y fecha de sus acciones. Sin avisos. */
+function EditarFechas({ doc, onClose, onGuardar }) {
+  const flow = FLOWS[doc.tipo];
+  const hechos = flow.steps.filter((s) => s.kind !== 'registro' && doc.steps[s.key].done);
+  const [em, setEm] = useState(doc.header.fechaEmision || '');
+  const [cont, setCont] = useState(() => Object.fromEntries(hechos.map((s) => [s.key, doc.steps[s.key].fechaContestacion || ''])));
+  const filas = hechos.filter((s) => s.tablas).flatMap((s) => s.tablas.flatMap((t) => (doc.steps[s.key].data?.[t] || []).filter((r) => r?.id).map((r) => ({ s, t, r }))));
+  const [acc, setAcc] = useState(() => Object.fromEntries(filas.map(({ s, t, r }) => [`${s.key}|${t}|${r.id}`, r.fecha || ''])));
+  const [busy, setBusy] = useState(false);
+  const guardar = async () => {
+    const body = {};
+    if (em !== doc.header.fechaEmision) body.fechaEmision = em;
+    const c = Object.fromEntries(Object.entries(cont).filter(([k, f]) => f && f !== doc.steps[k].fechaContestacion));
+    if (Object.keys(c).length) body.contestacion = c;
+    const a = filas.filter(({ s, t, r }) => (acc[`${s.key}|${t}|${r.id}`] || '') !== (r.fecha || '')).map(({ s, t, r }) => ({ paso: s.key, tabla: t, id: r.id, fecha: acc[`${s.key}|${t}|${r.id}`] }));
+    if (a.length) body.acciones = a;
+    if (!Object.keys(body).length) { onClose(); return; }
+    setBusy(true);
+    const ok = await onGuardar(body);
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Modal title={`Modificar fechas · ${doc.folio}`} onClose={onClose} wide>
+      <p className="muted small fx-nota">Para pasar al sistema las CAPAs que se llevaban a mano. <b>No se envía ningún correo ni aviso</b>; el cambio queda en el historial. Las fechas límite se recalculan solas.</p>
+      <div className="fx-grupo">
+        <h4>Emisión</h4>
+        <div className="fx-fila"><span>Fecha de emisión</span><DateInput value={em} max={hoy()} onChange={(v) => v && setEm(v)} /></div>
+      </div>
+      <div className="fx-grupo">
+        <h4>Fechas de contestación</h4>
+        {!hechos.length && <p className="muted small">Todavía no hay pasos completados.</p>}
+        {hechos.map((s) => (
+          <div key={s.key} className="fx-fila"><span><b>{s.short}</b> {s.title}</span><DateInput value={cont[s.key]} min={em} max={hoy()} onChange={(v) => v && setCont((x) => ({ ...x, [s.key]: v }))} /></div>
+        ))}
+      </div>
+      {filas.length > 0 && (
+        <div className="fx-grupo">
+          <h4>Fechas de las acciones</h4>
+          {filas.map(({ s, t, r }) => {
+            const k = `${s.key}|${t}|${r.id}`;
+            return <div key={k} className="fx-fila"><span><b>{s.short}</b> {r.actividad || 'Sin nombre'}{r.responsable ? <small> · {r.responsable}</small> : null}</span><DateInput value={acc[k]} onChange={(v) => v && setAcc((x) => ({ ...x, [k]: v }))} /></div>;
+          })}
+        </div>
+      )}
+      <div className="modal-actions"><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={busy} onClick={guardar}>{busy ? 'Guardando…' : 'Guardar fechas'}</button></div>
+    </Modal>
+  );
+}
+
 export default function CapaDetalle() {
   const { id } = useParams();
   const [sp, setSp] = useSearchParams();
@@ -63,6 +113,7 @@ export default function CapaDetalle() {
   const [verHist, setVerHist] = useState(false);
   const [celebra, setCelebra] = useState(null);
   const [confirmar, setConfirmar] = useState(false);
+  const [fechas, setFechas] = useState(false);
   useEffect(() => {
     if (!celebra) return undefined;
     const t = setTimeout(() => setCelebra(null), 1500);
@@ -100,7 +151,7 @@ export default function CapaDetalle() {
       if (!vivo || !libre()) return;
       const json = JSON.stringify(srv);
       if (json === visto.current) return;
-      const nuevos = (srv.historial || []).slice(histN.current).filter((h) => h.usuario !== user.nombre);
+      const nuevos = (srv.historial || []).slice(histN.current).filter((h) => h.usuario !== user.nombre && !h.silencioso);
       ponerDoc(srv);
       const u = nuevos[nuevos.length - 1];
       if (u) notify(`Actualizado: ${u.usuario} ${u.accion.charAt(0).toLowerCase() + u.accion.slice(1)}`);
@@ -307,6 +358,7 @@ export default function CapaDetalle() {
           </div>
           </div>
           <div className="capa-actions">
+            {editaFechas(user) && <button className="btn ghost" onClick={() => setFechas(true)} title="Modificar fechas (sin avisos)"><CalendarClock size={17} /> Fechas</button>}
             <Link to={`/capa/${id}/reporte`} className="btn ghost"><FileText size={17} /> Reporte</Link>
             {puedeEliminar(user) && <button className="icon-btn" onClick={eliminar} title="Eliminar"><Trash2 size={17} /></button>}
           </div>
@@ -550,6 +602,7 @@ export default function CapaDetalle() {
         </Modal>
       )}
 
+      {fechas && <EditarFechas doc={doc} onClose={() => setFechas(false)} onGuardar={async (body) => !!(await accion(() => api(`/capas/${id}/fechas`, { method: 'PATCH', body }), '✓ Fechas actualizadas · sin avisos'))} />}
       {celebra && <Celebracion texto={celebra} />}
       <div className="card hist">
         <button className="hist-toggle" onClick={() => setVerHist(!verHist)}>

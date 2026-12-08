@@ -81,7 +81,7 @@ export function RegistroForm({ h, set, tipo }) {
           onPick={(u) => set({ responsable: u.nombre, responsableUsuario: u.usuario || '', responsableCorreo: u.email, departamento: u.departamento, puesto: u.puesto })}
         />
       </Field>
-      <Field label="Correo del responsable" hint={sinCorreo ? 'Aún no registra su correo: se agrega solo cuando entre por primera vez y lo registre.' : 'Se llena solo con el que registró.'}>
+      <Field label="Correo del responsable" hint={sinCorreo ? 'Aún no registra su correo: no se le puede asignar hasta que entre por primera vez y lo registre.' : 'Se llena solo con el que registró.'}>
         <input type="email" value={h.responsableCorreo || ''} readOnly placeholder={sinCorreo ? 'Aún sin registrar' : '—'} />
       </Field>
       <Field label="Departamento / Área"><input value={h.departamento || ''} readOnly /></Field>

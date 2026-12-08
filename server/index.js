@@ -11,7 +11,7 @@ import {
 } from './db.js';
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
-  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, puedeEliminar, problemaAnalizar,
+  FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, puedeEliminar, editaFechas, problemaAnalizar,
   clasificacionesDe, fuentesDe, esRespAccion, esResponsable, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
@@ -486,6 +486,7 @@ app.get('/api/capas', auth, async (req, res) => res.json((await allCapas()).filt
 app.get('/api/folio', auth, async (req, res) => res.json({ folio: await nextFolio(req.query.tipo, req.query.fecha || hoy()) }));
 app.get('/api/capas/:id', auth, withCapa, (req, res) => res.json(req.doc));
 
+const SIN_CORREO = (nombre) => `${nombre} aún no registra su correo: no se le puede asignar hasta que entre por primera vez y lo registre.`;
 /** Datos del responsable desde su cuenta (nombre completo, correo registrado, departamento y puesto) */
 async function datosResponsable(usuario) {
   const u = usuario && await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) AND activo', [String(usuario).trim()]);
@@ -501,6 +502,7 @@ app.post('/api/capas', auth, roles(...CREAN_CAPAS), async (req, res) => {
   if (invalido) return fail(res, 400, invalido);
   const resp = await datosResponsable(recibido.responsableUsuario);
   if (!resp) return fail(res, 400, 'Elige al responsable de la lista de usuarios.');
+  if (!resp.responsableCorreo) return fail(res, 400, SIN_CORREO(resp.responsable));
   const header = { ...recibido, ...resp };
   const doc = nuevoDoc(tipo, header, req.user.nombre);
   doc.creadoPorEmail = req.user.email;
@@ -534,6 +536,7 @@ app.patch('/api/capas/:id/header', auth, withCapa, editaRegistro, async (req, re
   if ('responsableUsuario' in b) {
     const resp = await datosResponsable(b.responsableUsuario);
     if (!resp) return fail(res, 400, 'Elige al responsable de la lista de usuarios.');
+    if (!resp.responsableCorreo) return fail(res, 400, SIN_CORREO(resp.responsable));
     Object.assign(doc.header, resp);
   }
   if (!doc.header.fechaEmision) doc.header.fechaEmision = hoy();
@@ -1002,6 +1005,76 @@ app.post('/api/capas/:id/aprobar', auth, roles('aprobador_final', 'admin'), with
   }
   await saveCapa(doc);
   res.json(doc);
+});
+
+/**
+ * Ajuste de fechas (solo EDITAN_FECHAS: Nadia), para pasar al sistema las CAPAs que se llevaban a mano.
+ * Emisión, contestación de los pasos completados y fecha de las acciones de pasos completados.
+ * No manda correos ni avisos; queda en el historial. Las fechas límite se recalculan solas.
+ */
+app.patch('/api/capas/:id/fechas', auth, withCapa, async (req, res) => {
+  if (!editaFechas(req.user)) return fail(res, 403, 'No tienes permiso para modificar las fechas.');
+  const { doc } = req;
+  const flow = flowOf(doc);
+  const b = req.body || {};
+  const t = hoy();
+  const esFecha = (f) => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f) && fmtFecha(f) !== '—';
+  const cambios = [];
+  let em = doc.header.fechaEmision;
+  if (b.fechaEmision !== undefined && b.fechaEmision !== em) {
+    if (!esFecha(b.fechaEmision)) return fail(res, 400, 'La fecha de emisión no es válida.');
+    if (b.fechaEmision > t) return fail(res, 400, 'La fecha de emisión no puede ser una fecha futura.');
+    cambios.push(`emisión ${fmtFecha(em)} → ${fmtFecha(b.fechaEmision)}`);
+    em = b.fechaEmision;
+  }
+  const cont = {};
+  for (const [k, f] of Object.entries(b.contestacion || {})) {
+    const def = flow.steps.find((s) => s.key === k);
+    const st = doc.steps[k];
+    if (!def || def.kind === 'registro' || !st?.done) return fail(res, 400, 'Solo se cambia la fecha de contestación de los pasos completados.');
+    if (f === st.fechaContestacion) continue;
+    if (!esFecha(f)) return fail(res, 400, `La fecha de contestación de ${def.short} no es válida.`);
+    if (f > t) return fail(res, 400, `La fecha de contestación de ${def.short} no puede ser una fecha futura.`);
+    cont[k] = f;
+  }
+  // ninguna contestación antes de la emisión
+  for (const def of flow.steps) {
+    const st = doc.steps[def.key];
+    const f = cont[def.key] ?? st.fechaContestacion;
+    if (def.kind !== 'registro' && st.done && f && f < em) return fail(res, 400, `La contestación de ${def.short} (${fmtFecha(f)}) quedaría antes de la emisión (${fmtFecha(em)}).`);
+  }
+  const acc = [];
+  for (const a of Array.isArray(b.acciones) ? b.acciones : []) {
+    const def = flow.steps.find((s) => s.key === a?.paso);
+    if (!def?.tablas?.includes(a.tabla) || !doc.steps[def.key].done) return fail(res, 400, 'Solo se cambia la fecha de las acciones de pasos completados.');
+    const row = (doc.steps[def.key].data?.[a.tabla] || []).find((r) => r?.id === a.id);
+    if (!row) return fail(res, 404, 'No se encontró la acción.');
+    if (a.fecha === (row.fecha || '')) continue;
+    if (!esFecha(a.fecha)) return fail(res, 400, `La fecha de la acción «${row.actividad || 'sin nombre'}» no es válida.`);
+    acc.push([def, row, a.fecha]);
+  }
+  for (const [k, f] of Object.entries(cont)) {
+    const def = flow.steps.find((s) => s.key === k);
+    const st = doc.steps[k];
+    cambios.push(`contestación de ${def.short} ${fmtFecha(st.fechaContestacion)} → ${fmtFecha(f)}`);
+    st.fechaContestacion = f;
+    if (def.kind === 'aprobacion') {
+      if (doc.cerrada) doc.fechaCierreReal = f;
+      if (st.decision) st.decision.fecha = f;
+    }
+  }
+  for (const [def, row, f] of acc) {
+    cambios.push(`acción «${row.actividad || 'sin nombre'}» (${def.short}) ${fmtFecha(row.fecha)} → ${fmtFecha(f)}`);
+    row.fecha = f;
+  }
+  if (!cambios.length) return res.json(doc);
+  doc.header.fechaEmision = em;
+  doc.steps[flow.steps[0].key].fechaContestacion = em;
+  // silencioso: no aparece como aviso a quien tenga la CAPA abierta
+  doc.historial = doc.historial || [];
+  doc.historial.push({ fecha: new Date().toISOString(), usuario: req.user.nombre, accion: `Ajustó fechas: ${cambios.join('; ')}`, silencioso: true });
+  await saveCapa(doc);
+  return res.json(doc);
 });
 
 app.delete('/api/capas/:id', auth, withCapa, async (req, res) => {

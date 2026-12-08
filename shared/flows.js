@@ -438,6 +438,10 @@ export const CREAN_CAPAS = ['verificador', 'aprobador_final'];
 export const puedeCrear = (user) => CREAN_CAPAS.includes(user?.rol);
 // Quién puede eliminar CAPAs y 5W+2H: el administrador y estos usuarios (por su número de control). 204851: Nadia
 export const ELIMINAN_CAPAS = ['204851'];
+// Quién puede modificar las fechas (emisión, contestación de pasos completados y fechas de las acciones ya hechas),
+// sin avisos a nadie: para pasar al sistema las CAPAs que se llevaban a mano. 204851: Nadia
+export const EDITAN_FECHAS = ['204851'];
+export const editaFechas = (user) => !!user && EDITAN_FECHAS.includes(String(user.usuario || '').toLowerCase());
 export const puedeEliminar = (user) => !!user && (user.rol === 'admin' || ELIMINAN_CAPAS.includes(String(user.usuario || '').toLowerCase()));
 // El límite de cierre de la CAPA solo lo ven verificador, aprobadores y administrador: a los participantes
 // los confunde (cada fase tiene su propia fecha límite)

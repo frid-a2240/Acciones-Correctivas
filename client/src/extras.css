@@ -594,3 +594,11 @@ fieldset.ro .del-txt { display: none; }
 /* paso completado con una acción rechazada a tu cargo: abajo va «Enviar corrección» (en lugar de «Completar paso») */
 .foot-corr { flex: 1 1 100%; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; background: #fff6e6; color: #8a5a00; font-size: 13.5px; }
 .foot-corr > span { flex: 1; min-width: 220px; }
+
+/* modificar fechas (solo Nadia) */
+.fx-nota { margin: -6px 0 12px; }
+.fx-grupo { margin-bottom: 14px; }
+.fx-grupo h4 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b778a); margin: 0 0 6px; }
+.fx-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #eef1f5; }
+.fx-fila > span { flex: 1; min-width: 0; font-size: 14px; }
+.fx-fila .date-in { width: 180px; flex: none; }
