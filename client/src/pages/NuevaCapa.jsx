@@ -42,7 +42,8 @@ export default function NuevaCapa() {
     if (!h.clasificacion) { setError('Elige la clasificación.'); return; }
     if (!h.responsableUsuario) { setError('Elige al responsable de la lista (escribe su nombre o número de control).'); return; }
     const elegido = users.find((u) => u.usuario === h.responsableUsuario);
-    if (elegido && !elegido.email) { setError(`${elegido.nombre} aún no registra su correo: no se le puede asignar hasta que entre por primera vez y lo registre.`); return; }
+    // aún no se registra: quien emite escribe su correo (ahí le llega el aviso con la invitación a registrarse)
+    if (elegido && !elegido.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(h.responsableCorreo || '')) { setError(`${elegido.nombre} aún no se registra en el sistema: escribe su correo para enviarle el aviso.`); return; }
     setBusy(true);
     setError('');
     try {

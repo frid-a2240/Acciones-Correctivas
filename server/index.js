@@ -343,11 +343,13 @@ app.post('/api/me/primer-ingreso', auth, async (req, res) => {
 
 /**
  * La persona ya tiene correo (lo registró en su primer ingreso o lo puso / corrigió el administrador):
- * en las CAPAs abiertas donde es responsable, o tiene actividades a su cargo, se pone ese correo
- * (si no tenían o tenían el anterior). Desde ahí le llegan los avisos.
+ * en las CAPAs abiertas donde es responsable, o tiene actividades a su cargo, se pone ese correo.
+ * Si se le eligió de la lista (por su usuario), el de su cuenta reemplaza al que haya escrito quien emitió;
+ * en las CAPAs anteriores (solo por nombre), únicamente si no tenían o tenían el anterior.
  */
 async function correoEnCapas(u, email, anterior = null) {
-  const toca = (actual) => !actual || (!!anterior && String(actual).trim().toLowerCase() === String(anterior).trim().toLowerCase());
+  const porUsuario = !!u.usuario;
+  const toca = (actual) => porUsuario || !actual || (!!anterior && String(actual).trim().toLowerCase() === String(anterior).trim().toLowerCase());
   for (const { id } of await allCapas()) {
     await enTurno(claveCapa(id), async () => {
       const doc = await getCapa(id);
@@ -486,7 +488,25 @@ app.get('/api/capas', auth, async (req, res) => res.json((await allCapas()).filt
 app.get('/api/folio', auth, async (req, res) => res.json({ folio: await nextFolio(req.query.tipo, req.query.fecha || hoy()) }));
 app.get('/api/capas/:id', auth, withCapa, (req, res) => res.json(req.doc));
 
-const SIN_CORREO = (nombre) => `${nombre} aún no registra su correo: no se le puede asignar hasta que entre por primera vez y lo registre.`;
+/**
+ * Correo del responsable: el de su cuenta; si aún no lo registra, el que escribe quien emite
+ * (no puede ser el de otra persona ya registrada). Regresa el texto del error o null.
+ */
+async function correoResponsable(resp, escrito) {
+  if (resp.responsableCorreo) return null;
+  const correo = String(escrito || '').trim().toLowerCase();
+  if (!correoValido(correo)) return `${resp.responsable} aún no registra su correo en el sistema: escribe su correo para enviarle el aviso.`;
+  const otro = await one('SELECT nombre FROM users WHERE LOWER(email) = $1 AND LOWER(usuario) <> LOWER($2)', [correo, resp.responsableUsuario]);
+  if (otro) return `Ese correo es de otra persona registrada (${otro.nombre}).`;
+  resp.responsableCorreo = correo;
+  return null;
+}
+/** Si aún no entra al sistema: en el aviso se le invita a registrarse */
+async function invitacion(usuario) {
+  const u = await one('SELECT usuario, email, primera_vez FROM users WHERE LOWER(usuario) = LOWER($1)', [usuario]);
+  if (!u || (u.email && !u.primera_vez)) return '';
+  return ` Aún no te has registrado en el Sistema de Acciones Correctivas: entra en ${APP_URL} con tu usuario (tu número de control ${u.usuario}) y la contraseña genérica que aparece en la pantalla de inicio. Al entrar crearás tu propia contraseña y registrarás tu correo para dar seguimiento a tu CAPA.`;
+}
 /** Datos del responsable desde su cuenta (nombre completo, correo registrado, departamento y puesto) */
 async function datosResponsable(usuario) {
   const u = usuario && await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) AND activo', [String(usuario).trim()]);
@@ -502,7 +522,8 @@ app.post('/api/capas', auth, roles(...CREAN_CAPAS), async (req, res) => {
   if (invalido) return fail(res, 400, invalido);
   const resp = await datosResponsable(recibido.responsableUsuario);
   if (!resp) return fail(res, 400, 'Elige al responsable de la lista de usuarios.');
-  if (!resp.responsableCorreo) return fail(res, 400, SIN_CORREO(resp.responsable));
+  const sinCorreo = await correoResponsable(resp, recibido.responsableCorreo);
+  if (sinCorreo) return fail(res, 400, sinCorreo);
   const header = { ...recibido, ...resp };
   const doc = nuevoDoc(tipo, header, req.user.nombre);
   doc.creadoPorEmail = req.user.email;
@@ -513,12 +534,13 @@ app.post('/api/capas', auth, roles(...CREAN_CAPAS), async (req, res) => {
     return insertCapa(doc);
   });
   const h = doc.header;
+  const registro = await invitacion(h.responsableUsuario);
   await avisar({
     para: [h.responsableCorreo],
     titulo: `${doc.folio} · Se te asignó como responsable`,
     mensaje: (() => {
       const primera = FLOWS[tipo].steps.find((s) => s.kind !== 'registro');
-      return `${req.user.nombre} registró la ${FLOWS[tipo].label} ${doc.folio} y te asignó como responsable. Tu primera fase (${primera.short} · ${primera.title}) vence el ${fmtFecha(doc.steps[primera.key].fechaCompromiso)}; cada fase tiene su propia fecha límite.`;
+      return `${req.user.nombre} registró la ${FLOWS[tipo].label} ${doc.folio} y te asignó como responsable. Tu primera fase (${primera.short} · ${primera.title}) vence el ${fmtFecha(doc.steps[primera.key].fechaCompromiso)}; cada fase tiene su propia fecha límite.${registro}`;
     })(),
     doc,
     extra: comentarioHtml(h.descripcion),
@@ -536,7 +558,8 @@ app.patch('/api/capas/:id/header', auth, withCapa, editaRegistro, async (req, re
   if ('responsableUsuario' in b) {
     const resp = await datosResponsable(b.responsableUsuario);
     if (!resp) return fail(res, 400, 'Elige al responsable de la lista de usuarios.');
-    if (!resp.responsableCorreo) return fail(res, 400, SIN_CORREO(resp.responsable));
+    const sinCorreo = await correoResponsable(resp, b.responsableCorreo);
+    if (sinCorreo) return fail(res, 400, sinCorreo);
     Object.assign(doc.header, resp);
   }
   if (!doc.header.fechaEmision) doc.header.fechaEmision = hoy();
