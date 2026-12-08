@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, puedeEliminar, editaFechas, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, puedeEliminar, editaFechas, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, nombresResponsables, responsablesDe, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -369,7 +369,7 @@ export default function CapaDetalle() {
           </div>
         </div>
         <div className="capa-meta">
-          <div><small>Responsable</small><strong>{doc.header.responsable || '—'}</strong></div>
+          <div><small>{responsablesDe(doc).length > 1 ? 'Responsables' : 'Responsable'}</small><strong>{nombresResponsables(doc) || '—'}</strong></div>
           <div><small>Departamento</small><strong>{doc.header.departamento || '—'}</strong></div>
           <div><small>Emisor</small><strong>{doc.header.emisor || '—'}</strong></div>
           <div className={puedeFechas ? 'fecha-edit' : ''}>
@@ -395,7 +395,7 @@ export default function CapaDetalle() {
           <TriangleAlert size={20} />
           <div>
             <strong>
-              Han pasado {diasEmision} días y {ajena ? `${doc.header.responsable || 'el responsable'} no ha llenado` : 'no has llenado'}{' '}
+              Han pasado {diasEmision} días y {ajena ? `${nombresResponsables(doc) || 'el responsable'} no ${responsablesDe(doc).length > 1 ? 'han' : 'ha'} llenado` : 'no has llenado'}{' '}
               {vencidos.map((v) => v.title.toLowerCase()).join(', ')}.
             </strong>
             <span>{vencidos.map((v) => `${v.short} vencía el ${fmtFecha(doc.steps[v.key].fechaCompromiso)}`).join(' · ')}</span>
@@ -456,7 +456,7 @@ export default function CapaDetalle() {
             <strong>Modo consulta: puedes ver el avance de esta {flow.label}, pero no editarla.</strong>
             <span>
               {user.rol === 'participante'
-                ? `Las fases las llena el responsable: ${doc.header.responsable || 'sin asignar'}.${misAcciones.length ? ` Tienes ${misAcciones.length === 1 ? 'una actividad' : `${misAcciones.length} actividades`} a tu cargo (${[...new Set(misAcciones.map((a) => a.def.short))].join(', ')}): ahí puedes subir su evidencia.` : ''}`
+                ? `Las fases las ${responsablesDe(doc).length > 1 ? 'llenan los responsables' : 'llena el responsable'}: ${nombresResponsables(doc) || 'sin asignar'}.${misAcciones.length ? ` Tienes ${misAcciones.length === 1 ? 'una actividad' : `${misAcciones.length} actividades`} a tu cargo (${[...new Set(misAcciones.map((a) => a.def.short))].join(', ')}): ahí puedes subir su evidencia.` : ''}`
                 : user.rol === 'verificador'
                 ? (() => {
                   const vs = pasosVerificables(doc);

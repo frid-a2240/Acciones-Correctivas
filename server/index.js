@@ -12,7 +12,7 @@ import {
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
   FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, puedeEliminar, editaFechas, problemaAnalizar,
-  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
+  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -357,6 +357,9 @@ async function correoEnCapas(u, email, anterior = null) {
       let cambio = false;
       const suya = u.usuario ? doc.header.responsableUsuario === u.usuario : doc.header.responsable === u.nombre;
       if (suya && toca(doc.header.responsableCorreo) && doc.header.responsableCorreo !== email) { doc.header.responsableCorreo = email; cambio = true; }
+      for (const r of doc.header.otrosResponsables || []) {
+        if (u.usuario && r.responsableUsuario === u.usuario && toca(r.responsableCorreo) && r.responsableCorreo !== email) { r.responsableCorreo = email; cambio = true; }
+      }
       for (const def of flowOf(doc).steps) {
         for (const a of filasDe(def, doc.steps[def.key])) {
           if (u.usuario && a.usuario === u.usuario && toca(a.correo) && a.correo !== email) { a.correo = email; cambio = true; }
@@ -507,6 +510,38 @@ async function invitacion(usuario) {
   if (!u || (u.email && !u.primera_vez)) return '';
   return ` Aún no te has registrado en el Sistema de Acciones Correctivas: entra en ${APP_URL} con tu usuario (tu número de control ${u.usuario}) y la contraseña genérica que aparece en la pantalla de inicio. Al entrar crearás tu propia contraseña y registrarás tu correo para dar seguimiento a tu CAPA.`;
 }
+/**
+ * Los demás responsables (opcionales): cada uno elegido de la lista, con su correo (el de su cuenta o, si aún
+ * no se registra, el que escribe quien emite). Sin repetir al principal ni a otro. Regresa [lista, error].
+ */
+async function armaOtros(lista, principal) {
+  if (!Array.isArray(lista)) return [[], null];
+  const out = [];
+  const vistos = new Set([String(principal.responsableUsuario).toLowerCase()]);
+  const correos = new Set([String(principal.responsableCorreo).toLowerCase()]);
+  for (const r of lista) {
+    if (!r || !String(r.responsableUsuario || '').trim()) continue; // renglón vacío o sin elegir: no cuenta
+    const resp = await datosResponsable(r.responsableUsuario);
+    if (!resp) return [null, `Elige de la lista a «${r.responsable || r.responsableUsuario}».`];
+    if (vistos.has(resp.responsableUsuario.toLowerCase())) continue;
+    const sinCorreo = await correoResponsable(resp, r.responsableCorreo);
+    if (sinCorreo) return [null, sinCorreo];
+    if (correos.has(resp.responsableCorreo.toLowerCase())) return [null, `El correo de ${resp.responsable} ya lo tiene otro responsable de esta CAPA.`];
+    vistos.add(resp.responsableUsuario.toLowerCase());
+    correos.add(resp.responsableCorreo.toLowerCase());
+    out.push(resp);
+  }
+  if (out.length + 1 > MAX_RESPONSABLES) return [null, `Máximo ${MAX_RESPONSABLES} responsables por CAPA.`];
+  return [out, null];
+}
+/** Aviso de asignación a cada responsable (si aún no se registra, con la invitación a hacerlo) */
+async function avisarAsignados(doc, quien, lista, mensaje) {
+  const otros = responsablesDe(doc).length > 1 ? ` Responsables: ${nombresResponsables(doc)}; cualquiera de ustedes puede llenar las fases.` : '';
+  for (const r of lista) {
+    if (!r.responsableCorreo) continue;
+    await avisar({ para: [r.responsableCorreo], titulo: `${doc.folio} · Se te asignó como responsable`, mensaje: `${mensaje}${otros}${await invitacion(r.responsableUsuario)}`, doc, extra: comentarioHtml(doc.header.descripcion) });
+  }
+}
 /** Datos del responsable desde su cuenta (nombre completo, correo registrado, departamento y puesto) */
 async function datosResponsable(usuario) {
   const u = usuario && await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) AND activo', [String(usuario).trim()]);
@@ -524,7 +559,9 @@ app.post('/api/capas', auth, roles(...CREAN_CAPAS), async (req, res) => {
   if (!resp) return fail(res, 400, 'Elige al responsable de la lista de usuarios.');
   const sinCorreo = await correoResponsable(resp, recibido.responsableCorreo);
   if (sinCorreo) return fail(res, 400, sinCorreo);
-  const header = { ...recibido, ...resp };
+  const [otrosResponsables, errOtros] = await armaOtros(recibido.otrosResponsables, resp);
+  if (errOtros) return fail(res, 400, errOtros);
+  const header = { ...recibido, ...resp, otrosResponsables };
   const doc = nuevoDoc(tipo, header, req.user.nombre);
   doc.creadoPorEmail = req.user.email;
   log(doc, req.user, `Registró la ${FLOWS[tipo].label}`);
@@ -533,25 +570,16 @@ app.post('/api/capas', auth, roles(...CREAN_CAPAS), async (req, res) => {
     doc.folio = await nextFolio(tipo, doc.header.fechaEmision);
     return insertCapa(doc);
   });
-  const h = doc.header;
-  const registro = await invitacion(h.responsableUsuario);
-  await avisar({
-    para: [h.responsableCorreo],
-    titulo: `${doc.folio} · Se te asignó como responsable`,
-    mensaje: (() => {
-      const primera = FLOWS[tipo].steps.find((s) => s.kind !== 'registro');
-      return `${req.user.nombre} registró la ${FLOWS[tipo].label} ${doc.folio} y te asignó como responsable. Tu primera fase (${primera.short} · ${primera.title}) vence el ${fmtFecha(doc.steps[primera.key].fechaCompromiso)}; cada fase tiene su propia fecha límite.${registro}`;
-    })(),
-    doc,
-    extra: comentarioHtml(h.descripcion),
-  });
+  const primera = FLOWS[tipo].steps.find((s) => s.kind !== 'registro');
+  await avisarAsignados(doc, req.user, responsablesDe(doc),
+    `${req.user.nombre} registró la ${FLOWS[tipo].label} ${doc.folio} y te asignó como responsable. Tu primera fase (${primera.short} · ${primera.title}) vence el ${fmtFecha(doc.steps[primera.key].fechaCompromiso)}; cada fase tiene su propia fecha límite.`);
   res.json(await getCapa(doc.id));
 });
 
 app.patch('/api/capas/:id/header', auth, withCapa, editaRegistro, async (req, res) => {
   const doc = req.doc;
   const b = req.body || {};
-  const antes = doc.header.responsableCorreo;
+  const antes = new Set(responsablesDe(doc).map((r) => String(r.responsableCorreo).toLowerCase()));
   const invalido = validaHeader(doc.tipo, b);
   if (invalido) return fail(res, 400, invalido);
   for (const k of HEADER_FIELDS) if (k in b) doc.header[k] = b[k];
@@ -562,14 +590,19 @@ app.patch('/api/capas/:id/header', auth, withCapa, editaRegistro, async (req, re
     if (sinCorreo) return fail(res, 400, sinCorreo);
     Object.assign(doc.header, resp);
   }
+  if ('otrosResponsables' in b || 'responsableUsuario' in b) {
+    const [otros, errOtros] = await armaOtros('otrosResponsables' in b ? b.otrosResponsables : doc.header.otrosResponsables, doc.header);
+    if (errOtros) return fail(res, 400, errOtros);
+    doc.header.otrosResponsables = otros;
+  }
   if (!doc.header.fechaEmision) doc.header.fechaEmision = hoy();
   const reg = doc.steps[flowOf(doc).steps[0].key];
   if ('fechaEmision' in b && reg.done) reg.fechaContestacion = doc.header.fechaEmision;
   recalc(doc);
   await saveCapa(doc);
-  if (('responsableCorreo' in b || 'responsableUsuario' in b) && doc.header.responsableCorreo && doc.header.responsableCorreo !== antes) {
-    await avisar({ para: [doc.header.responsableCorreo], titulo: `${doc.folio} · Se te asignó como responsable`, mensaje: `${req.user.nombre} te asignó como responsable de la ${doc.folio}.`, doc });
-  }
+  // solo a quien se agregó (o cambió de correo)
+  const nuevos = responsablesDe(doc).filter((r) => r.responsableCorreo && !antes.has(r.responsableCorreo.toLowerCase()));
+  if (nuevos.length) await avisarAsignados(doc, req.user, nuevos, `${req.user.nombre} te asignó como responsable de la ${doc.folio}.`);
   res.json(doc);
 });
 
@@ -671,7 +704,7 @@ async function revisarTodoVerificado(req, verificador = req.user) {
   const { doc } = req;
   if (doc.verificacion || !todoVerificado(doc)) return;
   const flow = flowOf(doc);
-  doc.verificacion = { resultado: 'aprobado', comentario: '', por: verificador.nombre, fecha: hoy(), firma: verificador.firma || null, responsable: doc.header.responsable || '' };
+  doc.verificacion = { resultado: 'aprobado', comentario: '', por: verificador.nombre, fecha: hoy(), firma: verificador.firma || null, responsable: nombresResponsables(doc) };
   log(doc, verificador, `Verificó todos los pasos de la ${flow.label}`);
   await avisar({
     para: await correosRol('aprobador_final'),
@@ -679,13 +712,13 @@ async function revisarTodoVerificado(req, verificador = req.user) {
     mensaje: `${verificador.nombre} verificó todos los pasos de la ${doc.folio}. Ya puedes aprobar o rechazar la ${flow.label}.`,
     doc,
   });
-  await avisar({ para: [doc.header.responsableCorreo], titulo: `${doc.folio} · Verificada`, mensaje: `${verificador.nombre} verificó todos los pasos. Ahora está en aprobación final.`, doc });
+  await avisar({ para: correosResponsables(doc), titulo: `${doc.folio} · Verificada`, mensaje: `${verificador.nombre} verificó todos los pasos. Ahora está en aprobación final.`, doc });
 }
 
 async function avisarRechazo(req, que, comentario, correos = [], siguiente = '') {
   const { doc, def } = req;
   await avisar({
-    para: [doc.header.responsableCorreo, ...correos],
+    para: [...correosResponsables(doc), ...correos],
     titulo: `${doc.folio} · ${def.short} rechazado en verificación`,
     mensaje: `${req.user.nombre} rechazó ${que} de la ${doc.folio}. ${siguiente || `Corrige y vuelve a completar el paso ${def.short}.`}`,
     doc,
@@ -698,7 +731,7 @@ async function avisarRechazoAccion(req, acc, comentario) {
   const { doc, def } = req;
   const u = acc.usuario && await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) AND activo', [acc.usuario]);
   const correo = u?.email || acc.correo;
-  if (!correo || String(correo).trim().toLowerCase() === String(doc.header.responsableCorreo || '').trim().toLowerCase()) return;
+  if (!correo || correosResponsables(doc).some((c) => c.trim().toLowerCase() === String(correo).trim().toLowerCase())) return;
   await avisar({
     para: [correo],
     titulo: `${doc.folio} · Se rechazó tu actividad`,
@@ -755,7 +788,7 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/verificacion', auth, roles(
   log(doc, req.user, `${v.resultado === 'Rechazado' ? 'Rechazó' : v.resultado === 'Verificado' ? 'Verificó' : 'Quitó la verificación de'} ${nombre} (${def.short})`, v.comentario);
   await resultadoFilas(req, req.user);
   if (v.resultado === 'Rechazado') {
-    const otro = !esRespAccion({ usuario: doc.header.responsableUsuario, email: doc.header.responsableCorreo, nombre: doc.header.responsable }, acc) && acc.responsable;
+    const otro = !responsablesDe(doc).some((r) => esRespAccion({ usuario: r.responsableUsuario, email: r.responsableCorreo, nombre: r.responsable }, acc)) && acc.responsable;
     await avisarRechazo(req, `${nombre} (${def.short})`, v.comentario, [], otro
       ? `Queda como acción pendiente por resolver de ${acc.responsable}: él la corrige y la envía de nuevo a verificación. No necesitas volver a completar el paso ${def.short} (si hace falta, puedes modificar o eliminar la actividad).`
       : `Sube la evidencia corregida (o modifica la actividad) y presiona «Enviar corrección» en la actividad. No necesitas volver a completar el paso ${def.short}.`);
@@ -815,7 +848,7 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa
     const archivos = acc.evidencias.filter((f) => !antes.has(f.url)).map((f) => f.nombre).filter(Boolean);
     const que = `${archivos.length ? ` (${archivos.join(', ')})` : ''}`;
     await avisar({
-      para: [doc.header.responsableCorreo],
+      para: correosResponsables(doc),
       titulo: `${doc.folio} · ${rechazada ? 'Evidencia corregida' : 'Se subió evidencia'}`,
       mensaje: `${req.user.nombre} subió ${rechazada ? 'la evidencia corregida' : 'evidencia'}${que} de la actividad «${acc.actividad || 'sin nombre'}» (${def.short} · ${def.title}). ${rechazada ? 'Cuando la envíe como corregida, pasa de nuevo a verificación.' : `Puedes revisarla en la ${doc.folio}.`}`,
       doc,
@@ -881,7 +914,7 @@ app.post('/api/capas/:id/steps/:key/acciones/:accId/corregir', auth, withCapa, n
     extra: acc.rechazoPrevio.comentario ? comentarioHtml(`Motivo del rechazo anterior: ${acc.rechazoPrevio.comentario}`) : '',
   });
   if (!esResponsable(req.user, doc)) {
-    await avisar({ para: [doc.header.responsableCorreo], titulo: `${doc.folio} · Actividad corregida`, mensaje: `${req.user.nombre} corrigió ${nombre} y la envió de nuevo a verificación.`, doc });
+    await avisar({ para: correosResponsables(doc), titulo: `${doc.folio} · Actividad corregida`, mensaje: `${req.user.nombre} corrigió ${nombre} y la envió de nuevo a verificación.`, doc });
   }
   await saveCapa(doc);
   return res.json(doc);
@@ -947,7 +980,7 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
     const acciones = st.data?.acciones || [];
     const nombre = def.kind === 'contencion' ? 'acciones de contención' : 'acciones de tratamiento';
     await avisar({
-      para: [...acciones.map((a) => a.correo), doc.header.responsableCorreo],
+      para: [...acciones.map((a) => a.correo), ...correosResponsables(doc)],
       titulo: `${doc.folio} · Se completaron las ${nombre}`,
       mensaje: `${req.user.nombre} completó las ${nombre} de la ${doc.folio} el ${fmtFecha(st.fechaContestacion)}. Estas son las acciones y sus responsables:`,
       doc,
@@ -1006,7 +1039,7 @@ app.post('/api/capas/:id/aprobar', auth, roles('aprobador_final', 'admin'), with
   if (!decisionVerificacion(doc)) return fail(res, 400, 'Primero debe quedar todo verificado por el verificador.');
   const st = doc.steps[flow.aprobKey];
   st.decision = { resultado: decision, comentario: comentario.trim(), por: req.user.nombre, fecha: hoy(), firma: decision === 'aprobada' ? req.user.firma : null };
-  const involucrados = [doc.header.responsableCorreo, ...correosCapa(doc), ...await correosRol('verificador')];
+  const involucrados = [...correosCapa(doc), ...await correosRol('verificador')];
   if (decision === 'aprobada') {
     st.done = true;
     st.fechaContestacion = st.decision.fecha;
@@ -1150,7 +1183,7 @@ async function recordarCapa(id, t) {
   if (doc.ultimoRecordatorio && diffDays(doc.ultimoRecordatorio, t) < RECORDATORIO_CADA) return;
   const dias = diffDays(doc.header.fechaEmision, t);
   const kinds = new Set(venc.map((s) => s.kind));
-  const para = [doc.header.responsableCorreo];
+  const para = correosResponsables(doc);
   if (kinds.has('verificacion')) para.push(...await correosRol('verificador'));
   if (kinds.has('aprobacion')) para.push(...await correosRol('aprobador_final'));
   await avisar({

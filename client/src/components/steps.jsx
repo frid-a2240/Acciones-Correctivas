@@ -1,9 +1,9 @@
 import React from 'react';
-import { CalendarClock, Clock, Fish, Lightbulb, ListChecks, Mail, MessageCircleQuestion, Paperclip, Send, ShieldAlert, ShieldCheck, Users, Wand2, Wrench } from 'lucide-react';
+import { CalendarClock, Clock, Fish, Lightbulb, ListChecks, Mail, MessageCircleQuestion, Paperclip, Plus, Send, ShieldAlert, ShieldCheck, Users, Wand2, Wrench, X } from 'lucide-react';
 import { useApp } from '../ctx.js';
 import {
   CLASIFICACIONES, FLOWS, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, diasVerificacion, addDays, clasificacionesDe, decisionVerificacion,
-  esAuditoria, filaCorregida, filasDe, fmtFecha, fuentesDe, hoy, pasoFuenteProblema, problemaAuto, problemaAnalizar, problemaManual, verifInfo, verifResultado, verificable,
+  esAuditoria, filaCorregida, filasDe, fmtFecha, MAX_RESPONSABLES, fuentesDe, hoy, pasoFuenteProblema, problemaAuto, problemaAnalizar, problemaManual, verifInfo, verifResultado, verificable,
   verCierre } from '../../../shared/flows.js';
 import {
   ActionTable, DateInput, DecisionBox, DecisionResultado, Evidencias, FechaFija, Field, MarcaVerif, PersonInput, Segmented,
@@ -48,6 +48,46 @@ function ClasificacionSelect({ tipo, value, onChange }) {
   );
 }
 
+// ---------- Otros responsables (opcional: casi siempre es uno solo) ----------
+const OTRO_VACIO = { responsable: '', responsableUsuario: '', responsableCorreo: '', departamento: '', puesto: '' };
+function OtrosResponsables({ h, set }) {
+  const { users } = useApp();
+  const lista = Array.isArray(h.otrosResponsables) ? h.otrosResponsables : [];
+  const poner = (l) => set({ otrosResponsables: l });
+  const cambia = (i, patch) => poner(lista.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const puedeMas = lista.length + 1 < MAX_RESPONSABLES;
+  return (
+    <div className="field wide otros-resp">
+      {lista.length > 0 && <span>Otros responsables</span>}
+      {lista.map((r, i) => {
+        const u = r.responsableUsuario ? users.find((x) => x.usuario === r.responsableUsuario) : null;
+        const sinCorreo = !!u && !u.email;
+        return (
+          <div key={i} className="otro-resp">
+            <PersonInput
+              value={r.responsable}
+              placeholder="Nombre o número de control"
+              onChange={(v) => cambia(i, { ...OTRO_VACIO, responsable: v })}
+              onPick={(x) => cambia(i, { responsable: x.nombre, responsableUsuario: x.usuario || '', responsableCorreo: x.email || '', departamento: x.departamento || '', puesto: x.puesto || '' })}
+            />
+            {sinCorreo
+              ? <input type="email" value={r.responsableCorreo || ''} placeholder="Aún no se registra: escribe su correo" onChange={(e) => cambia(i, { responsableCorreo: e.target.value.trim() })} />
+              : <input type="email" value={r.responsableCorreo || ''} readOnly placeholder={u ? '—' : 'Su correo se llena solo'} />}
+            <button type="button" className="otro-quitar" title="Quitar a este responsable" onClick={() => poner(lista.filter((_, j) => j !== i))}><X size={16} /></button>
+            {r.departamento && <small className="hint">{[r.departamento, r.puesto].filter(Boolean).join(' · ')}</small>}
+          </div>
+        );
+      })}
+      {puedeMas && (
+        <button type="button" className="btn-add" onClick={() => poner([...lista, { ...OTRO_VACIO }])}>
+          <Plus size={16} /> {lista.length ? 'Agregar otro responsable' : '¿Son varios responsables? Agregar otro'}
+        </button>
+      )}
+      {lista.length > 0 && <small className="hint">Todos pueden llenar las fases y a todos les llegan los mismos avisos. Si alguno aún no se registra, escribe su correo: le llegará la invitación a registrarse.</small>}
+    </div>
+  );
+}
+
 // ---------- Registro (encabezado) ----------
 export function RegistroForm({ h, set, tipo }) {
   const { users, user } = useApp();
@@ -89,6 +129,7 @@ export function RegistroForm({ h, set, tipo }) {
           ? <input type="email" value={h.responsableCorreo || ''} placeholder="correo@ejemplo.com" onChange={(e) => set({ responsableCorreo: e.target.value.trim() })} />
           : <input type="email" value={h.responsableCorreo || ''} readOnly placeholder="—" />}
       </Field>
+      <OtrosResponsables h={h} set={set} />
       <Field label="Departamento / Área"><input value={h.departamento || ''} readOnly /></Field>
       <Field label="Puesto"><input value={h.puesto || ''} readOnly /></Field>
       <Field label="Emisor / Originador">

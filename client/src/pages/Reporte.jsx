@@ -7,7 +7,7 @@ import { firmaDe } from '../components/ui.jsx';
 import { Pescado } from '../components/Pescado.jsx';
 import {
   FLOWS, PREGUNTAS_5W2H, capaEstado, decisionVerificacion, esAuditoria, firmaResponsable, fmtFecha, fuenteTexto, hayCausas, hoy, problemaAnalizar, puedeEditar,
-  stepInfo, verifResultado, verCierre } from '../../../shared/flows.js';
+  stepInfo, verifResultado, verCierre, nombresResponsables, responsablesDe } from '../../../shared/flows.js';
 
 // Hoja carta a 96 dpi: 8.5 × 11 in
 const HOJA_W = 816;
@@ -275,7 +275,7 @@ export default function Reporte() {
               </header>
 
               <div className="hj-datos">
-                <div><small>Responsable</small><b>{h.responsable || '—'}</b></div>
+                <div><small>{responsablesDe(doc).length > 1 ? 'Responsables' : 'Responsable'}</small><b>{nombresResponsables(doc) || '—'}</b></div>
                 <div><small>Departamento</small><b>{h.departamento || '—'}</b></div>
                 <div><small>Puesto</small><b>{h.puesto || '—'}</b></div>
                 <div><small>Emisor / Originador</small><b>{h.emisor || '—'}</b></div>

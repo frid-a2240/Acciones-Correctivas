@@ -7,7 +7,7 @@ import { api, store } from '../api.js';
 import { useApp, puedeAprobar, puedeVerificar } from '../ctx.js';
 import { DateInput, EstadoPill, Segmented, StatusChip } from '../components/ui.jsx';
 import {
-  FLOWS, accionesDe, capaEstado, enviaCorreccion, fmtFecha, hoy, normalizar, porVerificar, subeEvidencia, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, puedeCrear, veIndicadores, verCierre } from '../../../shared/flows.js';
+  FLOWS, accionesDe, capaEstado, enviaCorreccion, fmtFecha, hoy, normalizar, porVerificar, subeEvidencia, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, nombresResponsables, puedeCrear, veIndicadores, verCierre } from '../../../shared/flows.js';
 
 const iniciales = (n) => String(n || '?').split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
@@ -102,7 +102,7 @@ function Matriz({ tipo, rows, today }) {
                   <div className="mx-desc">{c.header.descripcion}</div>
                   <div className="mx-meta">
                     <span className="mini-avatar" title={c.header.responsable || 'Sin responsable'}>{iniciales(c.header.responsable)}</span>
-                    {[c.header.responsable, c.header.departamento].filter(Boolean).join(' · ') || 'Sin responsable'}
+                    {[nombresResponsables(c), c.header.departamento].filter(Boolean).join(' · ') || 'Sin responsable'}
                   </div>
                 </td>
                 {flow.steps.map((s) => <Celda key={s.key} doc={c} def={s} st={c.steps[s.key]} today={today} cerrada={c.cerrada} sinFecha={!conCierre && s.kind === 'aprobacion'} />)}

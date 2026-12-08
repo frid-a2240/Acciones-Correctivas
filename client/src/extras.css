@@ -607,3 +607,12 @@ fieldset.ro .del-txt { display: none; }
 .fecha-edit .date-in { height: 34px; border-color: #b9e6e4; background: #f3fbfb; font-weight: 600; color: var(--navy); }
 .capa-meta .fecha-edit .date-in { max-width: 170px; margin-top: 2px; }
 .dates-fixed.fecha-edit { min-width: 190px; }
+
+/* Emisión: otros responsables (opcional) */
+.otros-resp { gap: 8px; }
+.otro-resp { display: grid; grid-template-columns: 1fr 1fr 38px; gap: 8px; align-items: center; }
+.otro-resp .hint { grid-column: 1 / -1; margin-top: -4px; }
+.otro-quitar { height: 38px; border: 1px solid #e3e8ef; border-radius: 8px; background: #fff; color: #b4232f; display: grid; place-items: center; cursor: pointer; }
+.otro-quitar:hover { background: #fdf0f1; }
+.otros-resp .btn-add { justify-self: start; }
+@media (max-width: 720px) { .otro-resp { grid-template-columns: 1fr 38px; } .otro-resp input[type=email] { grid-column: 1; } }

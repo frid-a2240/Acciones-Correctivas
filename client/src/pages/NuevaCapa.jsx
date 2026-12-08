@@ -44,6 +44,12 @@ export default function NuevaCapa() {
     const elegido = users.find((u) => u.usuario === h.responsableUsuario);
     // aún no se registra: quien emite escribe su correo (ahí le llega el aviso con la invitación a registrarse)
     if (elegido && !elegido.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(h.responsableCorreo || '')) { setError(`${elegido.nombre} aún no se registra en el sistema: escribe su correo para enviarle el aviso.`); return; }
+    // otros responsables (opcional): cada uno elegido de la lista y con correo
+    for (const r of h.otrosResponsables || []) {
+      if (!r.responsable && !r.responsableUsuario) continue;
+      if (!r.responsableUsuario) { setError(`Elige de la lista a «${r.responsable}» (o quítalo con la ✕).`); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.responsableCorreo || '')) { setError(`${r.responsable} aún no se registra en el sistema: escribe su correo para enviarle el aviso.`); return; }
+    }
     setBusy(true);
     setError('');
     try {

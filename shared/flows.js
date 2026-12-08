@@ -152,7 +152,7 @@ export function problemaAnalizar(doc) {
 }
 
 export const HEADER_FIELDS = [
-  'fuente', 'clasificacion', 'responsable', 'responsableUsuario', 'responsableCorreo', 'departamento', 'puesto',
+  'fuente', 'clasificacion', 'responsable', 'responsableUsuario', 'responsableCorreo', 'departamento', 'puesto', 'otrosResponsables',
   'emisor', 'referencia', 'fechaEmision', 'descripcion', 'evidencias',
 ];
 // La fecha límite de cierre (header.fechaCierre) NO está aquí: siempre la calcula el sistema.
@@ -370,7 +370,7 @@ export function decisionVerificacion(doc) {
 export function firmaResponsable(doc) {
   const dec = decisionVerificacion(doc);
   if (!dec || !/^aprobad/.test(dec.resultado)) return null;
-  const nombre = dec.responsable || doc.header.responsable;
+  const nombre = dec.responsable || nombresResponsables(doc);
   return nombre ? { nombre, fecha: dec.fecha } : null;
 }
 
@@ -406,10 +406,29 @@ export function progreso(doc) {
   return Math.round((steps.filter((s) => doc.steps[s.key]?.done).length / steps.length) * 100);
 }
 
-/** Todos los correos ligados a la CAPA (responsable, equipo y responsables de acciones) */
+/**
+ * Responsables de la CAPA: el principal (header.responsable…) y, si se agregaron, los demás
+ * (header.otrosResponsables, con los mismos campos). Todos llenan las fases y reciben los mismos avisos.
+ */
+export const MAX_RESPONSABLES = 5;
+export function responsablesDe(doc) {
+  const h = doc?.header || {};
+  const principal = h.responsable || h.responsableUsuario
+    ? { responsable: h.responsable || '', responsableUsuario: h.responsableUsuario || '', responsableCorreo: h.responsableCorreo || '', departamento: h.departamento || '', puesto: h.puesto || '' }
+    : null;
+  return [principal, ...(Array.isArray(h.otrosResponsables) ? h.otrosResponsables : [])].filter((r) => r && (r.responsable || r.responsableUsuario));
+}
+/** «Ana», «Ana y Luis», «Ana, Luis y Eva» */
+export const nombresResponsables = (doc) => {
+  const n = responsablesDe(doc).map((r) => r.responsable).filter(Boolean);
+  return n.length > 1 ? `${n.slice(0, -1).join(', ')} y ${n[n.length - 1]}` : (n[0] || '');
+};
+export const correosResponsables = (doc) => responsablesDe(doc).map((r) => r.responsableCorreo).filter(Boolean);
+
+/** Todos los correos ligados a la CAPA (responsables, equipo y responsables de acciones) */
 export function correosCapa(doc) {
   const out = new Set();
-  if (doc.header.responsableCorreo) out.add(doc.header.responsableCorreo);
+  for (const c of correosResponsables(doc)) out.add(c);
   for (const st of Object.values(doc.steps)) {
     for (const v of Object.values(st.data || {})) {
       if (Array.isArray(v)) v.forEach((r) => r && r.correo && out.add(r.correo));
@@ -421,6 +440,7 @@ export function correosCapa(doc) {
 export function textoBusqueda(doc) {
   const parts = [doc.folio, doc.tipo === 'W5H2' ? '5w+2h 5w2h' : 'capa'];
   for (const k of HEADER_FIELDS) if (typeof doc.header[k] === 'string') parts.push(doc.header[k]);
+  for (const r of responsablesDe(doc).slice(1)) parts.push(r.responsable || '', r.departamento || '');
   for (const st of Object.values(doc.steps)) {
     for (const v of Object.values(st.data || {})) {
       if (typeof v === 'string') parts.push(v);
@@ -449,10 +469,10 @@ export const verCierre = (user) => !!user && user.rol !== 'participante';
 // El módulo de Indicadores no es para participantes
 export const veIndicadores = (user) => !!user && user.rol !== 'participante';
 
-/** ¿Este usuario es el responsable de la CAPA? (por su usuario o, en las anteriores, por su correo) */
+/** ¿Este usuario es uno de los responsables de la CAPA? (por su usuario o, en las anteriores, por su correo) */
 export function esResponsable(user, doc) {
   if (!user || !doc) return false;
-  return mismo(doc.header?.responsableUsuario, user.usuario) || mismo(doc.header?.responsableCorreo, user.email);
+  return responsablesDe(doc).some((r) => mismo(r.responsableUsuario, user.usuario) || mismo(r.responsableCorreo, user.email));
 }
 
 /**
