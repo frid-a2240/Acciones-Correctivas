@@ -331,23 +331,7 @@ app.post('/api/me/primer-ingreso', auth, async (req, res) => {
   }
   const upd = await one('UPDATE users SET email = COALESCE($1, email), pass = COALESCE($2, pass), primera_vez = FALSE WHERE id = $3 RETURNING *', [email, pass, u.id]);
   if (email) {
-    // CAPAs abiertas donde ya era responsable pero aún no tenía correo: desde ahora le llegan los avisos
-    for (const { id } of await allCapas()) {
-      await enTurno(claveCapa(id), async () => {
-        const doc = await getCapa(id);
-        if (!doc || doc.cerrada) return;
-        let cambio = false;
-        const suya = upd.usuario ? doc.header.responsableUsuario === upd.usuario : doc.header.responsable === upd.nombre;
-        if (suya && !doc.header.responsableCorreo) { doc.header.responsableCorreo = email; cambio = true; }
-        // actividades a su cargo que aún no tenían correo
-        for (const def of flowOf(doc).steps) {
-          for (const a of filasDe(def, doc.steps[def.key])) {
-            if (upd.usuario && a.usuario === upd.usuario && !a.correo) { a.correo = email; cambio = true; }
-          }
-        }
-        if (cambio) await saveCapa(doc);
-      });
-    }
+    await correoEnCapas(upd, email);
     enviarCorreo({
       to: [email],
       subject: 'Bienvenido al Sistema de Acciones Correctivas · ISP',
@@ -356,6 +340,30 @@ app.post('/api/me/primer-ingreso', auth, async (req, res) => {
   }
   res.json(pub(upd));
 });
+
+/**
+ * La persona ya tiene correo (lo registró en su primer ingreso o lo puso / corrigió el administrador):
+ * en las CAPAs abiertas donde es responsable, o tiene actividades a su cargo, se pone ese correo
+ * (si no tenían o tenían el anterior). Desde ahí le llegan los avisos.
+ */
+async function correoEnCapas(u, email, anterior = null) {
+  const toca = (actual) => !actual || (!!anterior && String(actual).trim().toLowerCase() === String(anterior).trim().toLowerCase());
+  for (const { id } of await allCapas()) {
+    await enTurno(claveCapa(id), async () => {
+      const doc = await getCapa(id);
+      if (!doc || doc.cerrada) return;
+      let cambio = false;
+      const suya = u.usuario ? doc.header.responsableUsuario === u.usuario : doc.header.responsable === u.nombre;
+      if (suya && toca(doc.header.responsableCorreo) && doc.header.responsableCorreo !== email) { doc.header.responsableCorreo = email; cambio = true; }
+      for (const def of flowOf(doc).steps) {
+        for (const a of filasDe(def, doc.steps[def.key])) {
+          if (u.usuario && a.usuario === u.usuario && toca(a.correo) && a.correo !== email) { a.correo = email; cambio = true; }
+        }
+      }
+      if (cambio) await saveCapa(doc);
+    });
+  }
+}
 
 // ---------- usuarios ----------
 app.get('/api/users', auth, async (req, res) => res.json((await q('SELECT * FROM users ORDER BY nombre')).map(pub)));
@@ -411,6 +419,8 @@ app.put('/api/users/:id', auth, roles('admin'), async (req, res) => {
       email, b.departamento ?? u.departamento, b.puesto ?? u.puesto, rol, activo, u.id],
   );
   if (!activo) await q('DELETE FROM sessions WHERE user_id = $1', [u.id]);
+  // el administrador le puso o corrigió el correo: también en sus CAPAs abiertas
+  if (upd.email && upd.email !== u.email) await correoEnCapas(upd, upd.email, u.email);
   res.json(pubAdmin(upd));
 });
 

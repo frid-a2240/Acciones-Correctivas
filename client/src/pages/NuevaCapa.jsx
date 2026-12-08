@@ -7,7 +7,7 @@ import { RegistroForm } from '../components/steps.jsx';
 import { FLOWS, clasificacionesDe, fuentesDe, hoy, puedeCrear } from '../../../shared/flows.js';
 
 export default function NuevaCapa() {
-  const { user, notify } = useApp();
+  const { user, notify, loadUsers } = useApp();
   const nav = useNavigate();
   const [tipo, setTipo] = useState('CAPA');
   const [folio, setFolio] = useState('');
@@ -19,6 +19,8 @@ export default function NuevaCapa() {
   });
 
   const permitido = puedeCrear(user);
+  // al abrir la pantalla, la lista de personas con sus correos más recientes
+  useEffect(() => { loadUsers(); }, [loadUsers]);
   useEffect(() => {
     if (!permitido) return;
     api(`/folio?tipo=${tipo}&fecha=${h.fechaEmision || hoy()}`).then((r) => setFolio(r.folio)).catch(() => {});
