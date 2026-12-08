@@ -602,3 +602,8 @@ fieldset.ro .del-txt { display: none; }
 .fx-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #eef1f5; }
 .fx-fila > span { flex: 1; min-width: 0; font-size: 14px; }
 .fx-fila .date-in { width: 180px; flex: none; }
+
+/* Nadia: fechas que se pueden cambiar directo (emisión, contestación, acciones) */
+.fecha-edit .date-in { height: 34px; border-color: #b9e6e4; background: #f3fbfb; font-weight: 600; color: var(--navy); }
+.capa-meta .fecha-edit .date-in { max-width: 170px; margin-top: 2px; }
+.dates-fixed.fecha-edit { min-width: 190px; }

@@ -164,12 +164,15 @@ const useVerificadores = () => {
 };
 
 /** Tabla de actividades con su verificación (solo el verificador) y su propia evidencia */
-function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir }) {
+function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, tabla = 'acciones', fechaAccion }) {
   const { user } = useApp();
   // cada quien quita solo los archivos que subió (el administrador, cualquiera)
   const quitaArchivo = (f) => user?.rol === 'admin' || !f.subidoPor || f.subidoPor === user?.nombre;
   const cols = [
-    ...COLS_ACCION.filter((c) => c.key !== 'estatus'),
+    // Nadia cambia la fecha de cada acción de un paso completado (sin avisos)
+    ...COLS_ACCION.filter((c) => c.key !== 'estatus').map((c) => (c.key === 'fecha' && fechaAccion
+      ? { ...c, render: (r) => <div className="fecha-edit"><DateInput value={r.fecha || ''} onChange={(v) => v && v !== r.fecha && fechaAccion(tabla, r.id, v)} /></div> }
+      : c)),
     {
       key: 'verificacion',
       label: 'Verificación',
@@ -246,7 +249,7 @@ function EvidenciaGeneral({ data, set, readOnly }) {
   );
 }
 
-export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir }) {
+export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, fechaAccion }) {
   const verificadores = useVerificadores();
   return (
     <>
@@ -255,7 +258,7 @@ export function ContencionStep({ data, set, readOnly, canVerify, onVerificar, le
         title="Acciones de contención"
         desc={`Acciones inmediatas para contener el problema. Cada actividad lleva su propia evidencia. La verificación la marca ${verificadores}.`}
       >
-        <TablaActividades rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} puedeSubir={puedeSubir} onEvidencia={onEvidencia} soloRechazadas={soloRechazadas} puedeEnviar={puedeEnviar} onCorregir={onCorregir} />
+        <TablaActividades rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} puedeSubir={puedeSubir} onEvidencia={onEvidencia} soloRechazadas={soloRechazadas} puedeEnviar={puedeEnviar} onCorregir={onCorregir} fechaAccion={fechaAccion} tabla="acciones" />
       </Seccion>
       <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
       {!readOnly && <AvisoCorreo texto={`Al presionar «Completar paso» se envía un correo a cada responsable con sus acciones y se avisa a ${verificadores} para verificarlas.`} />}
@@ -401,16 +404,16 @@ export function PorquesStep({ data, set, doc, editable }) {
   );
 }
 
-export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir }) {
+export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, fechaAccion }) {
   const verificadores = useVerificadores();
-  const props = { readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir };
+  const props = { readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, fechaAccion };
   return (
     <>
       <Seccion icon={Wrench} title="Acciones correctivas" desc={`Acciones para eliminar la causa raíz. Cada actividad lleva su propia evidencia. Si una acción tiene fecha posterior a la fecha límite, la fecha límite de este paso se recorre a esa fecha. La verificación la marca ${verificadores}.`}>
-        <TablaActividades {...props} que="acción correctiva" rows={data.correctivas} onChange={(v) => set({ ...data, correctivas: v })} />
+        <TablaActividades {...props} tabla="correctivas" que="acción correctiva" rows={data.correctivas} onChange={(v) => set({ ...data, correctivas: v })} />
       </Seccion>
       <Seccion icon={ShieldCheck} title="Acciones preventivas (evitar que se repita)">
-        <TablaActividades {...props} que="acción preventiva" rows={data.preventivas} onChange={(v) => set({ ...data, preventivas: v })} empty={readOnly ? 'Sin acciones preventivas.' : undefined} />
+        <TablaActividades {...props} tabla="preventivas" que="acción preventiva" rows={data.preventivas} onChange={(v) => set({ ...data, preventivas: v })} empty={readOnly ? 'Sin acciones preventivas.' : undefined} />
       </Seccion>
       <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
       {!readOnly && <AvisoCorreo texto={`Completa este paso cuando ya se cumplieron las acciones: se avisa a ${verificadores}, que tiene ${VERIF_DIAS} días para verificar, contados desde la fecha límite de este paso (o desde la fecha de la acción más tardía, si es posterior).`} />}
@@ -418,12 +421,12 @@ export function PlanStep({ data, set, readOnly, canVerify, onVerificar, legado, 
   );
 }
 
-export function TratamientoStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir }) {
+export function TratamientoStep({ data, set, readOnly, canVerify, onVerificar, legado, puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, fechaAccion }) {
   const verificadores = useVerificadores();
   return (
     <>
       <Seccion icon={ListChecks} title="Acciones de tratamiento" desc={`Acciones para atender la causa raíz. Cada actividad lleva su propia evidencia. Si una acción tiene fecha posterior a la fecha límite, la fecha límite de este paso se recorre a esa fecha. La verificación la marca ${verificadores}.`}>
-        <TablaActividades readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} puedeSubir={puedeSubir} onEvidencia={onEvidencia} soloRechazadas={soloRechazadas} puedeEnviar={puedeEnviar} onCorregir={onCorregir} que="acción de tratamiento" rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} />
+        <TablaActividades readOnly={readOnly} canVerify={canVerify} onVerificar={onVerificar} legado={legado} puedeSubir={puedeSubir} onEvidencia={onEvidencia} soloRechazadas={soloRechazadas} puedeEnviar={puedeEnviar} onCorregir={onCorregir} fechaAccion={fechaAccion} tabla="acciones" que="acción de tratamiento" rows={data.acciones} onChange={(v) => set({ ...data, acciones: v })} />
       </Seccion>
       <EvidenciaGeneral data={data} set={set} readOnly={readOnly} />
       {!readOnly && <AvisoCorreo texto={`Al presionar «Completar paso» se envía un correo a cada responsable con sus acciones y se avisa a ${verificadores}, que tiene ${VERIF_DIAS} días para verificar, contados desde la fecha límite de este paso (o desde la fecha de la acción más tardía, si es posterior).`} />}

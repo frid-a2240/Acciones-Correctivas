@@ -301,6 +301,9 @@ export default function CapaDetalle() {
 
   const data = st.data || {};
   const setData = (v) => setStepData(selKey, v);
+  // Nadia (204851) cambia las fechas directo donde aparecen (además del botón «Fechas»); sin avisos
+  const puedeFechas = editaFechas(user);
+  const guardarFechas = (body) => accion(() => api(`/capas/${id}/fechas`, { method: 'PATCH', body }), '✓ Fecha actualizada · sin avisos');
   const propsVerif = {
     readOnly: !puedeEditar(user, doc, def),
     canVerify: user.rol === 'verificador' && verificable(doc, def),
@@ -311,6 +314,8 @@ export default function CapaDetalle() {
     // paso completado con actividades rechazadas: el responsable de la CAPA las modifica o elimina sin reabrir el paso
     soloRechazadas: !!st.done && !doc.cerrada && (user.rol === 'admin' || esResponsable(user, doc)) && filasDe(def, st).some((r) => r.verificacion === 'Rechazado'),
     puedeEnviar: (r) => enviaCorreccion(user, doc, def, r),
+    // fecha de cada acción de un paso completado (solo Nadia)
+    fechaAccion: puedeFechas && st.done ? (tabla, accId, fecha) => guardarFechas({ acciones: [{ paso: selKey, tabla, id: accId, fecha }] }) : null,
     onCorregir: (accId) => accion(
       () => api(`/capas/${id}/steps/${selKey}/acciones/${accId}/corregir`, { method: 'POST', body: {} }),
       '✓ Corrección enviada · se avisó al verificador',
@@ -367,7 +372,12 @@ export default function CapaDetalle() {
           <div><small>Responsable</small><strong>{doc.header.responsable || '—'}</strong></div>
           <div><small>Departamento</small><strong>{doc.header.departamento || '—'}</strong></div>
           <div><small>Emisor</small><strong>{doc.header.emisor || '—'}</strong></div>
-          <div><small>Emisión</small><strong>{fmtFecha(doc.header.fechaEmision)}</strong></div>
+          <div className={puedeFechas ? 'fecha-edit' : ''}>
+            <small>Emisión</small>
+            {puedeFechas
+              ? <DateInput value={doc.header.fechaEmision} max={today} title="Cambiar la fecha de emisión (sin avisos)" onChange={(v) => v && v !== doc.header.fechaEmision && guardarFechas({ fechaEmision: v })} />
+              : <strong>{fmtFecha(doc.header.fechaEmision)}</strong>}
+          </div>
           {verCierre(user) && <div><small>Límite de cierre</small><strong>{fmtFecha(doc.header.fechaCierre)}</strong></div>}
           {(verCierre(user) || doc.cerrada) && (
             <div>
@@ -538,10 +548,13 @@ export default function CapaDetalle() {
               <span>Fecha límite</span>
               <strong><Lock size={13} className="dates-lock" /> {fmtFecha(st.fechaCompromiso)}</strong>
             </div>}
-            <div className="dates-fixed" title="Se registra sola al completar el paso; no se puede modificar">
+            <div className={`dates-fixed${puedeFechas && st.done ? ' fecha-edit' : ''}`} title={puedeFechas && st.done ? 'Puedes cambiarla (sin avisos)' : 'Se registra sola al completar el paso; no se puede modificar'}>
               <span>Fecha de contestación</span>
               {st.done && st.fechaContestacion
-                ? <strong>{fmtFecha(st.fechaContestacion)}</strong>
+                ? (puedeFechas
+                  ? <DateInput value={st.fechaContestacion} min={def.kind === 'registro' ? undefined : doc.header.fechaEmision} max={today}
+                    onChange={(v) => v && v !== st.fechaContestacion && guardarFechas(def.kind === 'registro' ? { fechaEmision: v } : { contestacion: { [selKey]: v } })} />
+                  : <strong>{fmtFecha(st.fechaContestacion)}</strong>)
                 : <em>Se registra al completar</em>}
             </div>
             <div className="dates-status"><span>Estatus</span><StatusChip info={def.kind === 'aprobacion' && !verCierre(user) && !st.done ? { code: 'pending', label: 'Pendiente' } : infoSel} /></div>
