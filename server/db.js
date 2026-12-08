@@ -257,12 +257,17 @@ export async function saveCapa(doc) {
   await q('UPDATE capas SET doc = $1, folio = $2, actualizado = NOW() WHERE id = $3', [sinId(doc), doc.folio, doc.id]);
 }
 
+// Folios que NO se usan (al migrar, ese número no existe en físico): el sistema se los salta.
+// Ej.: después de 5W2H-26-004 sigue 5W2H-26-006.
+export const FOLIOS_OMITIDOS = ['5W2H-26-005'];
+
 export async function nextFolio(tipo, fecha = hoy()) {
   const flow = FLOWS[tipo] || FLOWS.CAPA;
   const pre = `${flow.prefijo}-${String(fecha).slice(2, 4)}-`;
   const rows = await q('SELECT folio FROM capas WHERE folio LIKE $1', [`${pre}%`]);
-  const max = rows.reduce((m, r) => Math.max(m, parseInt(r.folio.slice(pre.length), 10) || 0), 0);
-  return pre + String(max + 1).padStart(3, '0');
+  let n = rows.reduce((m, r) => Math.max(m, parseInt(r.folio.slice(pre.length), 10) || 0), 0) + 1;
+  while (FOLIOS_OMITIDOS.includes(pre + String(n).padStart(3, '0'))) n += 1;
+  return pre + String(n).padStart(3, '0');
 }
 
 // ---------- Datos iniciales (solo si la base está vacía) ----------
