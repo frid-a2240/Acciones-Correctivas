@@ -456,6 +456,8 @@ const mismo = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(
 // Quién puede emitir CAPAs y 5W+2H: el verificador (Nadia) y los aprobadores finales (Jesús e Israel)
 export const CREAN_CAPAS = ['verificador', 'aprobador_final'];
 export const puedeCrear = (user) => CREAN_CAPAS.includes(user?.rol);
+// Cambiar al responsable después de emitir (ej. se eligió por error): quienes emiten y el administrador, mientras siga abierta
+export const cambiaResponsable = (user, doc) => !!user && !!doc && !doc.cerrada && (user.rol === 'admin' || puedeCrear(user));
 // Quién puede eliminar CAPAs y 5W+2H: el administrador y estos usuarios (por su número de control). 204851: Nadia
 export const ELIMINAN_CAPAS = ['204851'];
 // Quién puede modificar las fechas (emisión, contestación de pasos completados y fechas de las acciones ya hechas),

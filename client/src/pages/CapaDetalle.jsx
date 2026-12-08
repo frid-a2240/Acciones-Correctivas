@@ -8,10 +8,10 @@ import { api } from '../api.js';
 import { useApp, puedeAprobar } from '../ctx.js';
 import { DateInput, EstadoPill, Modal, StatusChip } from '../components/ui.jsx';
 import {
-  AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, TratamientoStep, VerificacionPaso, W5H2Step,
+  AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, ResponsableCampos, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, puedeEliminar, editaFechas, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, nombresResponsables, responsablesDe, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, puedeEliminar, editaFechas, cambiaResponsable, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, nombresResponsables, responsablesDe, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -102,6 +102,40 @@ function EditarFechas({ doc, onClose, onGuardar }) {
   );
 }
 
+/** Cambiar al responsable (o agregar / quitar responsables) de una CAPA ya emitida: se les avisa por correo */
+function CambiarResponsable({ doc, onClose, onGuardar }) {
+  const { users } = useApp();
+  const campos = ['responsable', 'responsableUsuario', 'responsableCorreo', 'departamento', 'puesto'];
+  const [h, setH] = useState(() => ({ ...Object.fromEntries(campos.map((k) => [k, doc.header[k] || ''])), otrosResponsables: (doc.header.otrosResponsables || []).map((r) => ({ ...r })) }));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (p) => setH((x) => ({ ...x, ...p }));
+  const correoOk = (c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c || '');
+  const guardar = async () => {
+    setError('');
+    if (!h.responsableUsuario) { setError('Elige al responsable de la lista (escribe su nombre o número de control).'); return; }
+    const elegido = users.find((u) => u.usuario === h.responsableUsuario);
+    if (elegido && !elegido.email && !correoOk(h.responsableCorreo)) { setError(`${elegido.nombre} aún no se registra en el sistema: escribe su correo para enviarle el aviso.`); return; }
+    for (const r of h.otrosResponsables) {
+      if (!r.responsable && !r.responsableUsuario) continue;
+      if (!r.responsableUsuario) { setError(`Elige de la lista a «${r.responsable}» (o quítalo con la ✕).`); return; }
+      if (!correoOk(r.responsableCorreo)) { setError(`${r.responsable} aún no se registra en el sistema: escribe su correo para enviarle el aviso.`); return; }
+    }
+    setBusy(true);
+    const ok = await onGuardar(h);
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Modal title={`Cambiar responsable · ${doc.folio}`} onClose={onClose} wide>
+      <p className="muted small fx-nota">Al guardar, al nuevo responsable le llega el correo de que se le asignó la {FLOWS[doc.tipo].label} (si aún no se registra, con la invitación a hacerlo) y al que quitaste, que ya no es responsable. Lo que ya se llenó se queda igual.</p>
+      <div className="form-grid"><ResponsableCampos h={h} set={set} /></div>
+      {error && <div className="form-error">{error}</div>}
+      <div className="modal-actions"><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={busy} onClick={guardar}>{busy ? 'Guardando…' : 'Guardar y avisar'}</button></div>
+    </Modal>
+  );
+}
+
 export default function CapaDetalle() {
   const { id } = useParams();
   const [sp, setSp] = useSearchParams();
@@ -114,6 +148,7 @@ export default function CapaDetalle() {
   const [celebra, setCelebra] = useState(null);
   const [confirmar, setConfirmar] = useState(false);
   const [fechas, setFechas] = useState(false);
+  const [cambiarResp, setCambiarResp] = useState(false);
   useEffect(() => {
     if (!celebra) return undefined;
     const t = setTimeout(() => setCelebra(null), 1500);
@@ -381,7 +416,11 @@ export default function CapaDetalle() {
           </div>
         </div>
         <div className="capa-meta">
-          <div><small>{responsablesDe(doc).length > 1 ? 'Responsables' : 'Responsable'}</small><strong>{nombresResponsables(doc) || '—'}</strong></div>
+          <div>
+            <small>{responsablesDe(doc).length > 1 ? 'Responsables' : 'Responsable'}</small>
+            <strong>{nombresResponsables(doc) || '—'}</strong>
+            {cambiaResponsable(user, doc) && <button type="button" className="meta-cambiar" onClick={() => setCambiarResp(true)} title="Cambiar al responsable (se le avisa por correo)"><Users size={13} /> Cambiar</button>}
+          </div>
           <div><small>Departamento</small><strong>{doc.header.departamento || '—'}</strong></div>
           <div><small>Emisor</small><strong>{doc.header.emisor || '—'}</strong></div>
           <div className={puedeFechas ? 'fecha-edit' : ''}>
@@ -627,6 +666,7 @@ export default function CapaDetalle() {
         </Modal>
       )}
 
+      {cambiarResp && <CambiarResponsable doc={doc} onClose={() => setCambiarResp(false)} onGuardar={async (body) => !!(await accion(() => api(`/capas/${id}/responsables`, { method: 'PATCH', body }), '✓ Responsable cambiado · se le avisó por correo'))} />}
       {fechas && <EditarFechas doc={doc} onClose={() => setFechas(false)} onGuardar={async (body) => !!(await accion(() => api(`/capas/${id}/fechas`, { method: 'PATCH', body }), '✓ Fechas actualizadas · sin avisos'))} />}
       {celebra && <Celebracion texto={celebra} />}
       <div className="card hist">

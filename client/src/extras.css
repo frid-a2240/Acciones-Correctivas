@@ -616,3 +616,7 @@ fieldset.ro .del-txt { display: none; }
 .otro-quitar:hover { background: #fdf0f1; }
 .otros-resp .btn-add { justify-self: start; }
 @media (max-width: 720px) { .otro-resp { grid-template-columns: 1fr 38px; } .otro-resp input[type=email] { grid-column: 1; } }
+
+/* Cambiar responsable (junto a su nombre en el encabezado de la CAPA) */
+.meta-cambiar { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 8px; border: 1px solid #b9e6e4; border-radius: 6px; background: #f3fbfb; color: var(--teal, #00a19c); font-size: 12px; font-weight: 600; cursor: pointer; }
+.meta-cambiar:hover { background: #e3f6f5; }

@@ -88,13 +88,39 @@ function OtrosResponsables({ h, set }) {
   );
 }
 
-// ---------- Registro (encabezado) ----------
-export function RegistroForm({ h, set, tipo }) {
-  const { users, user } = useApp();
-  const flow = FLOWS[tipo];
+// ---------- Responsable(s): en la emisión y al cambiarlo después ----------
+export function ResponsableCampos({ h, set }) {
+  const { users } = useApp();
   // ¿El responsable elegido aún no registra su correo? (lo registra en su primer ingreso)
   const elegido = h.responsableUsuario ? users.find((u) => u.usuario === h.responsableUsuario) : null;
   const sinCorreo = !!elegido && !elegido.email;
+  return (
+    <>
+      <Field label="Responsable *" hint={elegido ? 'Es quien llenará las fases.' : 'Escribe su nombre o número de control y elígelo de la lista.'}>
+        <PersonInput
+          value={h.responsable}
+          placeholder="Nombre o número de control"
+          onChange={(v) => set({ responsable: v, responsableUsuario: '', responsableCorreo: '', departamento: '', puesto: '' })}
+          onPick={(u) => set({ responsable: u.nombre, responsableUsuario: u.usuario || '', responsableCorreo: u.email, departamento: u.departamento, puesto: u.puesto })}
+        />
+      </Field>
+      <Field
+        label={sinCorreo ? 'Correo del responsable *' : 'Correo del responsable'}
+        hint={sinCorreo ? 'Aún no se registra en el sistema: escribe su correo. Le llegará el aviso de su CAPA con la invitación a registrarse; cuando se registre, se usará el de su cuenta.' : 'Se llena solo con el que registró.'}
+      >
+        {sinCorreo
+          ? <input type="email" value={h.responsableCorreo || ''} placeholder="correo@ejemplo.com" onChange={(e) => set({ responsableCorreo: e.target.value.trim() })} />
+          : <input type="email" value={h.responsableCorreo || ''} readOnly placeholder="—" />}
+      </Field>
+      <OtrosResponsables h={h} set={set} />
+    </>
+  );
+}
+
+// ---------- Registro (encabezado) ----------
+export function RegistroForm({ h, set, tipo }) {
+  const { user } = useApp();
+  const flow = FLOWS[tipo];
   const calc = h.fechaCierre || (h.fechaEmision ? addDays(h.fechaEmision, flow.totalDias) : '');
   const aud = esAuditoria(h.clasificacion); // NC mayor / menor: la fuente indica si la auditoría fue interna o externa
   return (
@@ -113,23 +139,7 @@ export function RegistroForm({ h, set, tipo }) {
       <Field label="Descripción de la no conformidad *" wide>
         <textarea rows={4} value={h.descripcion || ''} placeholder="Describe brevemente qué se encontró…" onChange={(e) => set({ descripcion: e.target.value })} />
       </Field>
-      <Field label="Responsable *" hint={elegido ? 'Es quien llenará las fases.' : 'Escribe su nombre o número de control y elígelo de la lista.'}>
-        <PersonInput
-          value={h.responsable}
-          placeholder="Nombre o número de control"
-          onChange={(v) => set({ responsable: v, responsableUsuario: '', responsableCorreo: '', departamento: '', puesto: '' })}
-          onPick={(u) => set({ responsable: u.nombre, responsableUsuario: u.usuario || '', responsableCorreo: u.email, departamento: u.departamento, puesto: u.puesto })}
-        />
-      </Field>
-      <Field
-        label={sinCorreo ? 'Correo del responsable *' : 'Correo del responsable'}
-        hint={sinCorreo ? 'Aún no se registra en el sistema: escribe su correo. Le llegará el aviso de su CAPA con la invitación a registrarse; cuando se registre, se usará el de su cuenta.' : 'Se llena solo con el que registró.'}
-      >
-        {sinCorreo
-          ? <input type="email" value={h.responsableCorreo || ''} placeholder="correo@ejemplo.com" onChange={(e) => set({ responsableCorreo: e.target.value.trim() })} />
-          : <input type="email" value={h.responsableCorreo || ''} readOnly placeholder="—" />}
-      </Field>
-      <OtrosResponsables h={h} set={set} />
+      <ResponsableCampos h={h} set={set} />
       <Field label="Departamento / Área"><input value={h.departamento || ''} readOnly /></Field>
       <Field label="Puesto"><input value={h.puesto || ''} readOnly /></Field>
       <Field label="Emisor / Originador">

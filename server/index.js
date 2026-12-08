@@ -12,7 +12,7 @@ import {
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
   FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, puedeEliminar, editaFechas, problemaAnalizar,
-  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
+  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, cambiaResponsable, pasoActual, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -603,6 +603,41 @@ app.patch('/api/capas/:id/header', auth, withCapa, editaRegistro, async (req, re
   // solo a quien se agregó (o cambió de correo)
   const nuevos = responsablesDe(doc).filter((r) => r.responsableCorreo && !antes.has(r.responsableCorreo.toLowerCase()));
   if (nuevos.length) await avisarAsignados(doc, req.user, nuevos, `${req.user.nombre} te asignó como responsable de la ${doc.folio}.`);
+  res.json(doc);
+});
+
+/**
+ * Cambiar al responsable (o a los responsables) de una CAPA ya emitida. Al que entra le llega el aviso de asignación
+ * (con la invitación a registrarse si aún no lo hace); al que sale, que ya no es responsable.
+ */
+app.patch('/api/capas/:id/responsables', auth, withCapa, noCerrada, async (req, res) => {
+  const doc = req.doc;
+  const b = req.body || {};
+  if (!cambiaResponsable(req.user, doc)) return fail(res, 403, 'Solo quien emite las CAPAs (o el administrador) puede cambiar al responsable.');
+  const resp = await datosResponsable(b.responsableUsuario);
+  if (!resp) return fail(res, 400, 'Elige al responsable de la lista de usuarios.');
+  const sinCorreo = await correoResponsable(resp, b.responsableCorreo);
+  if (sinCorreo) return fail(res, 400, sinCorreo);
+  const [otros, errOtros] = await armaOtros(b.otrosResponsables, resp);
+  if (errOtros) return fail(res, 400, errOtros);
+  const clave = (r) => String(r.responsableUsuario || r.responsable || '').toLowerCase();
+  const antes = responsablesDe(doc);
+  const nombresAntes = nombresResponsables(doc);
+  Object.assign(doc.header, resp, { otrosResponsables: otros });
+  const ahora = responsablesDe(doc);
+  const entran = ahora.filter((r) => !antes.some((a) => clave(a) === clave(r)));
+  const salen = antes.filter((a) => !ahora.some((r) => clave(r) === clave(a)));
+  if (nombresAntes !== nombresResponsables(doc)) log(doc, req.user, `Cambió ${ahora.length > 1 ? 'a los responsables' : 'al responsable'}: ${nombresAntes || 'sin asignar'} → ${nombresResponsables(doc)}`);
+  await saveCapa(doc);
+  const label = flowOf(doc).label;
+  const fase = pasoActual(doc);
+  const vence = fase && !['verificacion', 'aprobacion'].includes(fase.kind) && doc.steps[fase.key]?.fechaCompromiso
+    ? ` La fase en curso es ${fase.short} · ${fase.title} y vence el ${fmtFecha(doc.steps[fase.key].fechaCompromiso)}.` : '';
+  if (entran.length) await avisarAsignados(doc, req.user, entran, `${req.user.nombre} te asignó como responsable de la ${label} ${doc.folio}.${vence}`);
+  for (const r of salen) {
+    if (!r.responsableCorreo || ahora.some((x) => String(x.responsableCorreo).toLowerCase() === String(r.responsableCorreo).toLowerCase())) continue;
+    await avisar({ para: [r.responsableCorreo], titulo: `${doc.folio} · Ya no eres responsable`, mensaje: `${req.user.nombre} cambió al responsable de la ${label} ${doc.folio}: ahora ${ahora.length > 1 ? 'son' : 'es'} ${nombresResponsables(doc)}. Ya no necesitas llenarla.`, doc });
+  }
   res.json(doc);
 });
 
