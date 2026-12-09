@@ -12,7 +12,7 @@ import {
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
   FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, puedeEliminar, editaFechas, problemaAnalizar,
-  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, cambiaResponsable, pasoActual, accionAjena, completaAccion, accionesPorCumplir, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
+  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, cambiaResponsable, pasoActual, accionAjena, completaAccion, accionesPorCumplir, respModificaAccion, respEliminaAccion, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -835,9 +835,18 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/verificacion', auth, roles(
   if (v.resultado === 'Rechazado') {
     const otro = !responsablesDe(doc).some((r) => esRespAccion({ usuario: r.responsableUsuario, email: r.responsableCorreo, nombre: r.responsable }, acc)) && acc.responsable;
     await avisarRechazo(req, `${nombre} (${def.short})`, v.comentario, [], otro
-      ? `Queda como acción pendiente por resolver de ${acc.responsable}: él la corrige y la envía de nuevo a verificación. No necesitas volver a completar el paso ${def.short} (si hace falta, puedes modificar o eliminar la actividad).`
+      ? `Queda como acción pendiente por resolver de ${acc.responsable}: sube la evidencia corregida y la envía de nuevo a verificación. Tú no necesitas hacer nada (solo si ya no aplica, puedes eliminarla y agregar otra).`
       : `Sube la evidencia corregida (o modifica la actividad) y presiona «Enviar corrección» en la actividad. No necesitas volver a completar el paso ${def.short}.`);
     await avisarRechazoAccion(req, acc, v.comentario);
+  }
+  if (v.resultado === 'Verificado' && accionAjena(doc, acc)) {
+    const u = acc.usuario && await one('SELECT * FROM users WHERE LOWER(usuario) = LOWER($1) AND activo', [acc.usuario]);
+    await avisar({
+      para: [...correosResponsables(doc), u?.email || acc.correo].filter(Boolean),
+      titulo: `${doc.folio} · Acción verificada`,
+      mensaje: `${req.user.nombre} verificó ${nombre} de ${acc.responsable || 'su responsable'} (${def.short} · ${def.title}).`,
+      doc,
+    });
   }
   await revisarTodoVerificado(req);
   await saveCapa(doc);
@@ -906,15 +915,16 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa
 const CAMPOS_FILA = ['actividad', 'responsable', 'usuario', 'correo', 'fecha'];
 /**
  * Paso completado con actividades rechazadas: el responsable de la CAPA (o el administrador), sin reabrir el paso,
- * modifica las rechazadas y las que aún no se cumplen, y puede agregar acciones nuevas. Eliminar: SOLO las rechazadas y
- * solo el responsable de la CAPA (las que aún no se cumplen se quedan: su responsable las tiene que cumplir).
+ * modifica SUS acciones (rechazadas o sin cumplir) y puede agregar acciones nuevas. Las de otras personas solo las ve:
+ * las corrige quien las tiene. Eliminar: SOLO las rechazadas (o las que él agregó y aún no tienen evidencia), y solo el
+ * responsable de la CAPA (las que aún no se cumplen se quedan: su responsable las tiene que cumplir).
  */
 app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, withStep, async (req, res) => {
   const { def, st, doc } = req;
   if (!def.tablas || !st.done) return fail(res, 400, 'Este paso no tiene actividades rechazadas que corregir.');
   if (req.user.rol !== 'admin' && !esResponsable(req.user, doc)) return fail(res, 403, SOLO_LECTURA);
   const data = req.body?.data || {};
-  const editable = (p) => p?.verificacion === 'Rechazado' || (!p?.cumplidaFecha && p?.verificacion !== 'Verificado');
+  const resp = esResponsable(req.user, doc);
   let cambios = 0;
   const asignadas = [];
   for (const t of def.tablas) {
@@ -924,14 +934,14 @@ app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, wit
     const ids = new Set(previas.map((p) => p?.id));
     const out = [];
     for (const p of previas) {
-      if (!editable(p)) { out.push(p); continue; }
       const n = nuevas.get(p.id);
       if (!n) {
-        if (filaConDatos(p) && !(p.verificacion === 'Rechazado' && esResponsable(req.user, doc))) { out.push(p); continue; }
+        if (filaConDatos(p) && !(resp && respEliminaAccion(doc, p))) { out.push(p); continue; }
         cambios += 1;
         if (filaConDatos(p)) log(doc, req.user, `Eliminó la actividad «${p.actividad || 'sin nombre'}» (${def.short})`, p.verifComentario);
         continue;
       }
+      if (!respModificaAccion(doc, p)) { out.push(p); continue; }
       const a = { ...p };
       for (const k of CAMPOS_FILA) if (k in n) a[k] = typeof n[k] === 'string' ? n[k] : '';
       a.evidencias = mezclarEvidencias(p.evidencias, n.evidencias, req.user);
@@ -941,7 +951,7 @@ app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, wit
     // acciones nuevas (por ejemplo, para atender el rechazo): quedan pendientes hasta que su responsable las cumple
     for (const n of data[t]) {
       if (!n || typeof n !== 'object' || (n.id && ids.has(n.id))) continue;
-      const a = { id: typeof n.id === 'string' && /^[\w-]{4,40}$/.test(n.id) ? n.id : nuevoIdFila(), verificacion: 'Pendiente' };
+      const a = { id: typeof n.id === 'string' && /^[\w-]{4,40}$/.test(n.id) ? n.id : nuevoIdFila(), verificacion: 'Pendiente', agregadaTrasCompletar: true };
       for (const k of CAMPOS_FILA) a[k] = typeof n[k] === 'string' ? n[k] : '';
       a.evidencias = mezclarEvidencias([], n.evidencias, req.user);
       if (a.usuario && a.usuario !== req.user.usuario) asignadas.push(a);
@@ -1029,11 +1039,11 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
   st.completadoPor = req.user.nombre;
   log(doc, req.user, `Completó ${def.short} · ${def.title}`);
   for (const a of filasDe(def, st)) {
-    if (!a.cumplidaFecha && !accionAjena(doc, a)) Object.assign(a, { cumplidaFecha: hoy(), cumplidaPor: req.user.nombre });
+    if (!a.cumplidaFecha && !accionAjena(doc, a) && soloArchivos(a.evidencias).length) Object.assign(a, { cumplidaFecha: hoy(), cumplidaPor: req.user.nombre });
   }
   const porCumplir = accionesPorCumplir(def, st);
   const esperan = porCumplir.length
-    ? ` ${porCumplir.length === 1 ? 'Hay 1 acción' : `Hay ${porCumplir.length} acciones`} de otra persona (${[...new Set(porCumplir.map((a) => a.responsable).filter(Boolean))].join(', ')}) que aún no se cumple: la verificas cuando su responsable suba la evidencia y la complete.` : '';
+    ? ` ${porCumplir.length === 1 ? 'Hay 1 acción' : `Hay ${porCumplir.length} acciones`} (${[...new Set(porCumplir.map((a) => a.responsable).filter(Boolean))].join(', ') || 'sin responsable'}) que aún no se cumple: la verificas cuando su responsable suba la evidencia y presione «Completar acción».` : '';
   if (def.verifica) {
     // Lo rechazado vuelve a quedar por verificar (se guarda el motivo anterior); lo Verificado se conserva
     const corregido = st.verificacion?.resultado === 'Rechazado' || !!doc.rechazo;

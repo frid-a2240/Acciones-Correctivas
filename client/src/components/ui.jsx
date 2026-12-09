@@ -106,12 +106,12 @@ export function PersonInput({ value, onChange, onPick, placeholder = 'Nombre', .
  * apilada: la primera columna (la actividad) va arriba a todo lo ancho y los demás datos abajo, cada uno con su
  * etiqueta. Así los correos y las fechas tienen espacio y no se enciman.
  */
-export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar acción', empty = 'Aún no hay acciones.', readOnly, detalle, filaFija, sinQuitar, apilada, sinAgregar }) {
+export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar acción', empty = 'Aún no hay acciones.', readOnly, detalle, filaFija, filaSoloVer, sinQuitar, apilada, sinAgregar, nueva }) {
   const tpl = (apilada ? columns.slice(1) : columns).map((c) => c.w || '1fr').join(' ') + (readOnly || apilada ? '' : ' 40px');
   const set = (i, patch) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const add = () => onChange([
     ...rows,
-    { id: nuevoIdFila(), ...Object.fromEntries(columns.filter((c) => !c.render).map((c) => [c.key, c.type === 'status' ? 'Pendiente' : ''])) },
+    { id: nuevoIdFila(), ...Object.fromEntries(columns.filter((c) => !c.render).map((c) => [c.key, c.type === 'status' ? 'Pendiente' : ''])), ...(nueva || {}) },
   ]);
   const del = (i) => {
     const r = rows[i];
@@ -124,7 +124,7 @@ export function ActionTable({ rows = [], onChange, columns, addLabel = 'Agregar 
   const input = (c, r, i) => {
     const v = r[c.key] ?? '';
     if (c.render) return c.render(r, i);
-    if (readOnly || filaFija?.(r)) return <div className="cell-ro">{c.type === 'date' ? fmtFecha(v) : (v || '—')}</div>;
+    if (readOnly || filaFija?.(r) || filaSoloVer?.(r)) return <div className="cell-ro">{c.type === 'date' ? fmtFecha(v) : (v || '—')}</div>;
     switch (c.type) {
       case 'person':
         return (

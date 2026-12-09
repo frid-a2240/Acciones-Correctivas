@@ -329,7 +329,8 @@ export const enviaCorreccion = (user, doc, def, row) => !!doc && !doc.cerrada &&
   && (esRespAccion(user, row) || user?.rol === 'admin' || (!row.usuario && esResponsable(user, doc)));
 /**
  * Cada acción se cumple cuando su responsable sube la evidencia y presiona «Completar acción».
- * Las del responsable de la CAPA se cumplen al completar el paso. Hasta entonces el paso se ve «Pendiente».
+ * Las del responsable de la CAPA que ya tienen evidencia se cumplen al completar el paso; las demás, con su botón.
+ * Hasta entonces el paso se ve «Pendiente».
  */
 export const accionesPorCumplir = (def, st) => (st?.done ? filasDe(def, st).filter((r) => String(r.actividad || '').trim() && !r.cumplidaFecha && r.verificacion !== 'Verificado') : []);
 /** ¿La acción es de otra persona (no de los responsables de la CAPA)? */
@@ -340,6 +341,17 @@ export const accionAjena = (doc, row) => !!(row?.usuario || row?.correo)
 export const completaAccion = (user, doc, def, row) => !!doc && !doc.cerrada && !!row?.id && !row.cumplidaFecha
   && !['Verificado', 'Rechazado'].includes(row.verificacion) && !!String(row.actividad || '').trim()
   && (accionAjena(doc, row) ? (esRespAccion(user, row) || (!row.usuario && esResponsable(user, doc))) : (!!doc.steps[def.key]?.done && (esRespAccion(user, row) || esResponsable(user, doc))));
+/**
+ * Paso ya completado: ¿el responsable de la CAPA puede modificar esta acción? Las suyas (rechazadas o sin cumplir), sí.
+ * Las de otra persona solo las ve (las corrige quien la tiene), salvo las que él agregó después de completar el paso
+ * mientras su responsable aún no sube evidencia (por si se equivocó al escribirla).
+ */
+export const respModificaAccion = (doc, r) => !!r && r.verificacion !== 'Verificado' && (accionAjena(doc, r)
+  ? (!!r.agregadaTrasCompletar && !r.cumplidaFecha && (r.verificacion || 'Pendiente') === 'Pendiente' && !(r.evidencias || []).length)
+  : (r.verificacion === 'Rechazado' || !r.cumplidaFecha));
+/** Paso ya completado: ¿el responsable de la CAPA puede eliminar esta acción? La rechazada, o una que agregó después y que aún no tiene evidencia */
+export const respEliminaAccion = (doc, r) => !!r && (r.verificacion === 'Rechazado'
+  || (!!r.agregadaTrasCompletar && !r.cumplidaFecha && (r.verificacion || 'Pendiente') === 'Pendiente' && !(r.evidencias || []).length));
 /** Qué falta para poder completar el paso (texto), o null si ya se puede */
 export function faltaParaCompletar(def, st) {
   const faltan = Object.entries(def?.obligatorias || {})
@@ -522,7 +534,9 @@ export function accionesDe(user, doc) {
   return flowOf(doc).steps.flatMap((def) => filasDe(def, doc.steps[def.key]).filter((row) => esRespAccion(user, row)).map((row) => ({ def, row })));
 }
 /** ¿Puede subir la evidencia de esta actividad? Su responsable, mientras no esté verificada y la CAPA siga abierta. */
-export const subeEvidencia = (user, doc, row) => !!doc && !doc.cerrada && row?.verificacion !== 'Verificado' && esRespAccion(user, row);
+// (las que no son de otra persona, p. ej. escritas solo con nombre, también las sube el responsable de la CAPA)
+export const subeEvidencia = (user, doc, row) => !!doc && !doc.cerrada && row?.verificacion !== 'Verificado'
+  && (esRespAccion(user, row) || (!accionAjena(doc, row) && esResponsable(user, doc)));
 
 /**
  * ¿Puede ver esta CAPA? Verificador, aprobadores y administrador ven todas.

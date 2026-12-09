@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, ResponsableCampos, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, puedeEliminar, completaAccion, accionesPorCumplir, editaFechas, cambiaResponsable, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, nombresResponsables, responsablesDe, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, puedeEliminar, completaAccion, respModificaAccion, respEliminaAccion, accionesPorCumplir, editaFechas, cambiaResponsable, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, nombresResponsables, responsablesDe, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -360,13 +360,15 @@ export default function CapaDetalle() {
     legado: !!doc.verificacion?.legado,
     puedeSubir: (r) => subeEvidencia(user, doc, r),
     onEvidencia: evidenciaAccion,
-    // paso completado con actividades rechazadas: el responsable de la CAPA las modifica (y elimina solo las rechazadas) sin reabrir el paso
+    // paso completado con actividades rechazadas: el responsable de la CAPA modifica las suyas y elimina la rechazada, sin reabrir el paso
     soloRechazadas: !!st.done && !doc.cerrada && (user.rol === 'admin' || esResponsable(user, doc)) && filasDe(def, st).some((r) => r.verificacion === 'Rechazado'),
     puedeEnviar: (r) => enviaCorreccion(user, doc, def, r),
     hecho: !!st.done,
     puedeCompletar: (r) => completaAccion(user, doc, def, r),
     onCompletar: completarAccion,
     eliminaAcciones: esResponsable(user, doc),
+    modificaAccion: (r) => respModificaAccion(doc, r),
+    eliminaEnCorreccion: (r) => respEliminaAccion(doc, r),
     // fecha de cada acción de un paso completado (solo Nadia)
     fechaAccion: puedeFechas && st.done ? (tabla, accId, fecha) => guardarFechas({ acciones: [{ paso: selKey, tabla, id: accId, fecha }] }) : null,
     onCorregir: (accId) => accion(

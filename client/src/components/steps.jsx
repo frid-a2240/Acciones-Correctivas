@@ -220,7 +220,7 @@ const useVerificadores = () => {
 };
 
 /** Tabla de actividades con su verificación (solo el verificador) y su propia evidencia */
-function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, tabla = 'acciones', fechaAccion, hecho, puedeCompletar, onCompletar, eliminaAcciones }) {
+function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, tabla = 'acciones', fechaAccion, hecho, puedeCompletar, onCompletar, eliminaAcciones, modificaAccion, eliminaEnCorreccion }) {
   const { user } = useApp();
   // eliminar acciones con datos: solo el responsable de la CAPA; al corregir un rechazo, solo las rechazadas (las vacías, cualquiera)
   const conDatos = (r) => !!(String(r.actividad || '').trim() || String(r.responsable || '').trim() || (r.evidencias || []).length);
@@ -245,8 +245,11 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
       )),
     },
   ];
-  // Paso completado con actividades rechazadas: el responsable de la CAPA modifica las rechazadas y las que aún no se cumplen, y puede agregar más
-  const fija = (r) => r.verificacion === 'Verificado' || (!!soloRechazadas && r.verificacion !== 'Rechazado' && !!r.cumplidaFecha);
+  // Paso completado con actividades rechazadas: el responsable de la CAPA modifica SUS acciones (rechazadas o sin cumplir) y puede
+  // agregar más; las de otras personas solo las ve (las corrige quien la tiene), aunque puede eliminar la rechazada
+  const borraEnCorr = (r) => !!eliminaAcciones && !!eliminaEnCorreccion?.(r);
+  const soloVer = (r) => !!soloRechazadas && !modificaAccion?.(r);
+  const fija = (r) => r.verificacion === 'Verificado' || (soloVer(r) && !borraEnCorr(r));
   const editable = !readOnly || !!soloRechazadas;
   return (
     <ActionTable
@@ -257,7 +260,9 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
       readOnly={!editable}
       empty={empty}
       filaFija={fija}
-      sinQuitar={(r) => conDatos(r) && (!eliminaAcciones || (!!soloRechazadas && r.verificacion !== 'Rechazado'))}
+      filaSoloVer={soloVer}
+      sinQuitar={(r) => conDatos(r) && (!eliminaAcciones || (!!soloRechazadas && !borraEnCorr(r)))}
+      nueva={soloRechazadas ? { agregadaTrasCompletar: true } : undefined}
       addLabel={soloRechazadas ? 'Agregar otra acción' : undefined}
       detalle={(r, i, setRow) => {
         // el responsable de esta actividad (aunque no llene la CAPA) sube aquí su evidencia
@@ -286,7 +291,7 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
                 <span>
                   {envia
                     ? (lista ? 'Listo: envía la corrección para que se verifique de nuevo.' : 'Sube la evidencia corregida y después presiona «Enviar corrección».')
-                    : `Acción pendiente por resolver de ${r.responsable || 'su responsable'}: la corrige y la envía de nuevo a verificación.${soloRechazadas ? (eliminaAcciones ? ' Si hace falta, puedes modificarla o eliminarla.' : ' Si hace falta, puedes modificarla.') : ''}`}
+                    : `Acción pendiente por resolver de ${r.responsable || 'su responsable'}: la corrige y la envía de nuevo a verificación.${soloRechazadas ? (eliminaAcciones ? ' Tú no necesitas hacer nada; solo si ya no aplica, puedes eliminarla y agregar otra.' : '') : ''}`}
                 </span>
                 {envia && <button type="button" className="btn primary sm" disabled={!lista} onClick={() => onCorregir(r.id)}><Send size={14} /> Enviar corrección</button>}
               </div>
@@ -299,7 +304,7 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
             <span className="acc-evid-lbl"><Paperclip size={13} /> Evidencia de la {que} {i + 1}</span>
             <Evidencias
               compact
-              readOnly={(!editable && !propia) || fija(r)}
+              readOnly={(!editable && !propia) || fija(r) || soloVer(r)}
               files={r.evidencias || []}
               puedeQuitar={quitaArchivo}
               onChange={(v) => (propia ? onEvidencia(r.id, v) : setRow({ evidencias: v }))}
