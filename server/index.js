@@ -653,6 +653,11 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
       if (!(t in data)) continue;
       const previas = Array.isArray(st.data?.[t]) ? st.data[t] : [];
       data[t] = conservarVerificacion(Array.isArray(data[t]) ? data[t] : [], previas, req.user);
+      // eliminar acciones: únicamente el responsable de la CAPA (las vacías, agregadas por error, cualquiera que edite)
+      if (!esResponsable(req.user, doc)) {
+        const siguen = new Set(data[t].map((a) => a.id));
+        for (const a of previas) if (a?.id && !siguen.has(a.id) && filaConDatos(a)) data[t].push(a);
+      }
       const quedan = new Set(data[t].map((a) => a.id));
       for (const a of previas) {
         if (a?.verificacion === 'Rechazado' && !quedan.has(a.id)) log(doc, req.user, `Eliminó la actividad rechazada «${a.actividad || 'sin nombre'}» (${def.short})`, a.verifComentario);
@@ -901,7 +906,8 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa
 const CAMPOS_FILA = ['actividad', 'responsable', 'usuario', 'correo', 'fecha'];
 /**
  * Paso completado con actividades rechazadas: el responsable de la CAPA (o el administrador), sin reabrir el paso,
- * modifica o elimina las rechazadas y las que aún no se cumplen, y puede agregar acciones nuevas.
+ * modifica las rechazadas y las que aún no se cumplen, y puede agregar acciones nuevas. Eliminar: SOLO las rechazadas y
+ * solo el responsable de la CAPA (las que aún no se cumplen se quedan: su responsable las tiene que cumplir).
  */
 app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, withStep, async (req, res) => {
   const { def, st, doc } = req;
@@ -921,6 +927,7 @@ app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, wit
       if (!editable(p)) { out.push(p); continue; }
       const n = nuevas.get(p.id);
       if (!n) {
+        if (filaConDatos(p) && !(p.verificacion === 'Rechazado' && esResponsable(req.user, doc))) { out.push(p); continue; }
         cambios += 1;
         if (filaConDatos(p)) log(doc, req.user, `Eliminó la actividad «${p.actividad || 'sin nombre'}» (${def.short})`, p.verifComentario);
         continue;
@@ -995,20 +1002,6 @@ app.post('/api/capas/:id/steps/:key/acciones/:accId/completar', auth, withCapa, 
   if (!esResponsable(req.user, doc)) {
     await avisar({ para: correosResponsables(doc), titulo: `${doc.folio} · Acción completada`, mensaje: `${req.user.nombre} subió la evidencia y completó ${nombre}.${st.done ? ' Pasa a verificación.' : ''}`, doc });
   }
-  await saveCapa(doc);
-  return res.json(doc);
-});
-
-/** Eliminar una acción: únicamente Nadia (puedeEliminar) */
-app.delete('/api/capas/:id/steps/:key/acciones/:accId', auth, withCapa, noCerrada, withStep, async (req, res) => {
-  const { def, st, doc } = req;
-  if (!puedeEliminar(req.user)) return fail(res, 403, 'No tienes permiso para eliminar acciones.');
-  const t = (def.tablas || []).find((x) => (Array.isArray(st.data?.[x]) ? st.data[x] : []).some((a) => a?.id === req.params.accId));
-  if (!t) return fail(res, 404, 'No se encontró la actividad.');
-  const acc = st.data[t].find((a) => a?.id === req.params.accId);
-  st.data = { ...st.data, [t]: st.data[t].filter((a) => a?.id !== acc.id) };
-  log(doc, req.user, `Eliminó la acción «${acc.actividad || 'sin nombre'}» (${def.short})`);
-  if (st.done && def.verifica) await resultadoFilas(req, req.user.rol === 'verificador' ? req.user : undefined);
   await saveCapa(doc);
   return res.json(doc);
 });

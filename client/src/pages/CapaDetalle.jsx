@@ -340,9 +340,8 @@ export default function CapaDetalle() {
     () => api(`/capas/${id}/steps/${selKey}/acciones/${accId}/evidencias`, { method: 'PATCH', body: { evidencias } }),
     'Evidencia guardada',
   );
-  // el responsable de una acción, con su evidencia, la completa; Nadia elimina acciones
+  // el responsable de una acción, con su evidencia, la completa
   const completarAccion = (accId) => accion(() => api(`/capas/${id}/steps/${selKey}/acciones/${accId}/completar`, { method: 'POST', body: {} }), '✓ Acción completada · pasa a verificación');
-  const eliminarAccion = (accId) => accion(() => api(`/capas/${id}/steps/${selKey}/acciones/${accId}`, { method: 'DELETE' }), 'Acción eliminada');
   const evidenciaVerif = (evidencias) => accion(() => api(`/capas/${id}/steps/${selKey}/evidencia-verificacion`, { method: 'PATCH', body: { evidencias } }));
   const eliminar = async () => {
     if (!window.confirm(`¿Eliminar definitivamente la ${doc.folio}? Esta acción no se puede deshacer.`)) return;
@@ -361,13 +360,13 @@ export default function CapaDetalle() {
     legado: !!doc.verificacion?.legado,
     puedeSubir: (r) => subeEvidencia(user, doc, r),
     onEvidencia: evidenciaAccion,
-    // paso completado con actividades rechazadas: el responsable de la CAPA las modifica o elimina sin reabrir el paso
+    // paso completado con actividades rechazadas: el responsable de la CAPA las modifica (y elimina solo las rechazadas) sin reabrir el paso
     soloRechazadas: !!st.done && !doc.cerrada && (user.rol === 'admin' || esResponsable(user, doc)) && filasDe(def, st).some((r) => r.verificacion === 'Rechazado'),
     puedeEnviar: (r) => enviaCorreccion(user, doc, def, r),
     hecho: !!st.done,
     puedeCompletar: (r) => completaAccion(user, doc, def, r),
     onCompletar: completarAccion,
-    onEliminarAccion: puedeEliminar(user) && !doc.cerrada ? eliminarAccion : null,
+    eliminaAcciones: esResponsable(user, doc),
     // fecha de cada acción de un paso completado (solo Nadia)
     fechaAccion: puedeFechas && st.done ? (tabla, accId, fecha) => guardarFechas({ acciones: [{ paso: selKey, tabla, id: accId, fecha }] }) : null,
     onCorregir: (accId) => accion(
