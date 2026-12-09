@@ -12,7 +12,7 @@ import {
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
   FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, puedeEliminar, editaFechas, problemaAnalizar,
-  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, cambiaResponsable, pasoActual, accionAjena, completaAccion, accionesPorCumplir, respModificaAccion, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
+  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, cambiaResponsable, pasoActual, accionAjena, completaAccion, accionesPorCumplir, respModificaAccion, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifResultado, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1001,7 +1001,8 @@ const CAMPOS_FILA = ['actividad', 'responsable', 'usuario', 'correo', 'fecha'];
 app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, withStep, async (req, res) => {
   const { def, st, doc } = req;
   if (!def.tablas || !st.done) return fail(res, 400, 'Este paso no tiene actividades rechazadas que corregir.');
-  if (doc.verificacion) return fail(res, 400, 'Ya está todo verificado: ya no se agregan ni modifican acciones.');
+  // ya verificado por Nadia (todas las acciones del paso): no se agrega ni modifica nada hasta que ella rechace alguna
+  if (doc.verificacion || verifResultado(doc, def) === 'Verificado') return fail(res, 400, 'Nadia ya verificó todas las acciones de este paso: ya no se agregan ni modifican, salvo que ella rechace alguna.');
   if (req.user.rol !== 'admin' && !esResponsable(req.user, doc)) return fail(res, 403, SOLO_LECTURA);
   const data = req.body?.data || {};
   let cambios = 0;

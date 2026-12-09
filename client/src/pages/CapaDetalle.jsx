@@ -363,8 +363,9 @@ export default function CapaDetalle() {
     puedeSubir: (r) => subeEvidencia(user, doc, r),
     onEvidencia: evidenciaAccion,
     // paso completado con actividades rechazadas: el responsable de la CAPA modifica las suyas y agrega otras, sin reabrir el paso
-    // (también sin rechazos: puede agregar más acciones mientras la CAPA esté abierta y no esté ya todo verificado)
-    soloRechazadas: !!st.done && !doc.cerrada && !doc.verificacion && !!def.tablas && (user.rol === 'admin' || esResponsable(user, doc)),
+    // (también sin rechazos: puede agregar más acciones mientras la CAPA esté abierta; si Nadia ya verificó todas las
+    // acciones del paso, ya no, hasta que ella rechace alguna)
+    soloRechazadas: !!st.done && !doc.cerrada && !doc.verificacion && !!def.tablas && verifResultado(doc, def) !== 'Verificado' && (user.rol === 'admin' || esResponsable(user, doc)),
     puedeEnviar: (r) => enviaCorreccion(user, doc, def, r),
     hecho: !!st.done,
     puedeCompletar: (r) => completaAccion(user, doc, def, r),
