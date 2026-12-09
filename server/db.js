@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, huellaFila, problemaAnalizar } from '../shared/flows.js';
+import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, huellaFila, problemaAnalizar, accionAjena } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -212,6 +212,24 @@ export async function normalizarDocs() {
         doc.verificacion = { ...d6.decision, responsable: h.responsable || '', legado: true };
         doc.verifMigrada = true;
       }
+    }
+    // Cada acción se cumple cuando su responsable sube la evidencia y presiona «Completar acción» (antes no existía).
+    // Una sola vez, en pasos ya completados: cuentan como cumplidas las del responsable de la CAPA, las ya verificadas
+    // o rechazadas y las que ya tienen evidencia. Las de otra persona sin evidencia quedan pendientes.
+    if (!doc.cumplidasMigradas) {
+      for (const def of (FLOWS[doc.tipo]?.steps || []).filter((x) => x.tablas)) {
+        const st = doc.steps?.[def.key];
+        if (!st?.done) continue;
+        for (const a of filasDe(def, st)) {
+          if (a.cumplidaFecha) continue;
+          const evid = (Array.isArray(a.evidencias) ? a.evidencias : []).filter((f) => f?.url);
+          if (['Verificado', 'Rechazado'].includes(a.verificacion) || evid.length || !accionAjena(doc, a)) {
+            a.cumplidaFecha = evid.map((f) => f.fecha).filter(Boolean).sort().pop() || st.fechaContestacion || hoy();
+            a.cumplidaPor = a.responsable || st.completadoPor || '';
+          }
+        }
+      }
+      doc.cumplidasMigradas = true;
     }
     // Paso del problema a analizar ya completado (CAPA F4 / 5W+2H F3): queda fijo (ya no se toma en vivo del 5W+2H)
     const defProb = FLOWS[doc.tipo]?.steps.find((s) => s.problema);

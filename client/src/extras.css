@@ -620,3 +620,7 @@ fieldset.ro .del-txt { display: none; }
 /* Cambiar responsable (junto a su nombre en el encabezado de la CAPA) */
 .meta-cambiar { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 8px; border: 1px solid #b9e6e4; border-radius: 6px; background: #f3fbfb; color: var(--teal, #00a19c); font-size: 12px; font-weight: 600; cursor: pointer; }
 .meta-cambiar:hover { background: #e3f6f5; }
+
+/* Acción de otra persona que aún no se cumple (en vez de la verificación) */
+.acc-espera { color: #9a6700; font-weight: 600; }
+.acc-borrar { display: flex; justify-content: flex-end; margin-top: 6px; }

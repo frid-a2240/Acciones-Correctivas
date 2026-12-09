@@ -12,7 +12,7 @@ import {
 import { enviarCorreo, plantilla, tablaAcciones, esc, smtpActivo } from './mail.js';
 import {
   FLOWS, ROLES, HEADER_FIELDS, hoy, diffDays, fmtFecha, nuevoDoc, recalc, flowOf, pasosVencidos, correosCapa, puedeEditar, puedeVer, CREAN_CAPAS, puedeEliminar, editaFechas, problemaAnalizar,
-  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, cambiaResponsable, pasoActual, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
+  clasificacionesDe, fuentesDe, esRespAccion, esResponsable, responsablesDe, cambiaResponsable, pasoActual, accionAjena, completaAccion, accionesPorCumplir, correosResponsables, nombresResponsables, MAX_RESPONSABLES, subeEvidencia, huellaFila, filaCorregida, enviaCorreccion, VERIF_OPCIONES, nuevoIdFila, filasDe, faltaParaCompletar, verificable, verifInfo, limiteVerificacion, porVerificar, todoVerificado, decisionVerificacion,
 } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -653,6 +653,10 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
       if (!(t in data)) continue;
       const previas = Array.isArray(st.data?.[t]) ? st.data[t] : [];
       data[t] = conservarVerificacion(Array.isArray(data[t]) ? data[t] : [], previas, req.user);
+      if (!puedeEliminar(req.user)) {
+        const siguen = new Set(data[t].map((a) => a.id));
+        for (const a of previas) if (a?.id && !siguen.has(a.id) && filaConDatos(a)) data[t].push(a);
+      }
       const quedan = new Set(data[t].map((a) => a.id));
       for (const a of previas) {
         if (a?.verificacion === 'Rechazado' && !quedan.has(a.id)) log(doc, req.user, `Eliminó la actividad rechazada «${a.actividad || 'sin nombre'}» (${def.short})`, a.verifComentario);
@@ -669,7 +673,9 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
   res.json(doc);
 });
 
-const CAMPOS_VERIF = ['verificacion', 'verifComentario', 'verificadoPor', 'verificadoFecha', 'rechazoPrevio', 'huellaRechazo', 'corregidaFecha', 'corregidaPor'];
+const CAMPOS_VERIF = ['verificacion', 'verifComentario', 'verificadoPor', 'verificadoFecha', 'rechazoPrevio', 'huellaRechazo', 'corregidaFecha', 'corregidaPor', 'cumplidaFecha', 'cumplidaPor'];
+/** ¿La fila ya tiene algo? (las vacías, agregadas por error, sí se pueden quitar) */
+const filaConDatos = (a) => !!(String(a?.actividad || '').trim() || String(a?.responsable || '').trim() || soloArchivos(a?.evidencias).length);
 /** Conserva la verificación de cada fila. Una Verificada no se puede cambiar ni quitar; una Rechazada se puede corregir o eliminar. */
 function conservarVerificacion(nuevas, previas, user) {
   const prev = (Array.isArray(previas) ? previas : []).filter((a) => a?.id);
@@ -813,6 +819,9 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/verificacion', auth, roles(
   const filas = filasDe(def, st);
   const acc = filas.find((a) => a.id === req.params.accId);
   if (!acc) return fail(res, 404, 'No se encontró la actividad.');
+  if (v.resultado !== 'Pendiente' && !acc.cumplidaFecha && acc.verificacion === 'Pendiente') {
+    return fail(res, 400, `Aún falta que ${acc.responsable || 'su responsable'} suba la evidencia y complete la acción.`);
+  }
   acc.verificacion = v.resultado;
   acc.verifComentario = v.resultado === 'Rechazado' ? v.comentario : '';
   acc.verificadoPor = v.resultado === 'Pendiente' ? null : req.user.nombre;
@@ -895,33 +904,52 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa
 
 const CAMPOS_FILA = ['actividad', 'responsable', 'usuario', 'correo', 'fecha'];
 /**
- * Paso completado con actividades rechazadas: el responsable de la CAPA (o el administrador) puede modificar o eliminar
- * SOLO las rechazadas, sin reabrir el paso. Las demás no cambian y no se agregan nuevas.
+ * Paso completado con actividades rechazadas: el responsable de la CAPA (o el administrador), sin reabrir el paso,
+ * modifica las rechazadas y las que aún no se cumplen, y puede agregar acciones nuevas. Eliminar, solo Nadia (puedeEliminar).
  */
 app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, withStep, async (req, res) => {
   const { def, st, doc } = req;
   if (!def.tablas || !st.done) return fail(res, 400, 'Este paso no tiene actividades rechazadas que corregir.');
   if (req.user.rol !== 'admin' && !esResponsable(req.user, doc)) return fail(res, 403, SOLO_LECTURA);
   const data = req.body?.data || {};
-  let borradas = 0;
+  const borra = puedeEliminar(req.user);
+  const editable = (p) => p?.verificacion === 'Rechazado' || (!p?.cumplidaFecha && p?.verificacion !== 'Verificado');
+  let cambios = 0;
   const asignadas = [];
   for (const t of def.tablas) {
     if (!Array.isArray(data[t])) continue;
     const nuevas = new Map(data[t].filter((n) => n?.id).map((n) => [n.id, n]));
+    const previas = Array.isArray(st.data?.[t]) ? st.data[t] : [];
+    const ids = new Set(previas.map((p) => p?.id));
     const out = [];
-    for (const p of Array.isArray(st.data?.[t]) ? st.data[t] : []) {
-      if (p?.verificacion !== 'Rechazado') { out.push(p); continue; }
+    for (const p of previas) {
+      if (!editable(p)) { out.push(p); continue; }
       const n = nuevas.get(p.id);
-      if (!n) { borradas += 1; log(doc, req.user, `Eliminó la actividad rechazada «${p.actividad || 'sin nombre'}» (${def.short})`, p.verifComentario); continue; }
+      if (!n) {
+        if (!borra && filaConDatos(p)) { out.push(p); continue; } // solo Nadia elimina acciones
+        cambios += 1;
+        if (filaConDatos(p)) log(doc, req.user, `Eliminó la actividad «${p.actividad || 'sin nombre'}» (${def.short})`, p.verifComentario);
+        continue;
+      }
       const a = { ...p };
       for (const k of CAMPOS_FILA) if (k in n) a[k] = typeof n[k] === 'string' ? n[k] : '';
       a.evidencias = mezclarEvidencias(p.evidencias, n.evidencias, req.user);
       if (a.usuario && a.usuario !== p.usuario && a.usuario !== req.user.usuario) asignadas.push(a);
       out.push(a);
     }
+    // acciones nuevas (por ejemplo, para atender el rechazo): quedan pendientes hasta que su responsable las cumple
+    for (const n of data[t]) {
+      if (!n || typeof n !== 'object' || (n.id && ids.has(n.id))) continue;
+      const a = { id: typeof n.id === 'string' && /^[\w-]{4,40}$/.test(n.id) ? n.id : nuevoIdFila(), verificacion: 'Pendiente' };
+      for (const k of CAMPOS_FILA) a[k] = typeof n[k] === 'string' ? n[k] : '';
+      a.evidencias = mezclarEvidencias([], n.evidencias, req.user);
+      if (a.usuario && a.usuario !== req.user.usuario) asignadas.push(a);
+      out.push(a);
+      cambios += 1;
+    }
     st.data = { ...st.data, [t]: out };
   }
-  if (borradas) await resultadoFilas(req);
+  if (cambios) await resultadoFilas(req);
   for (const a of asignadas) await avisarAsignacion(req, a);
   await saveCapa(doc);
   return res.json(doc);
@@ -937,6 +965,7 @@ app.post('/api/capas/:id/steps/:key/acciones/:accId/corregir', auth, withCapa, n
   if (!filaCorregida(acc)) return fail(res, 400, 'Primero sube la evidencia corregida (o que el responsable de la CAPA modifique la actividad).');
   acc.rechazoPrevio = { comentario: acc.verifComentario, por: acc.verificadoPor, fecha: acc.verificadoFecha };
   Object.assign(acc, { verificacion: 'Pendiente', verifComentario: '', verificadoPor: null, verificadoFecha: null, corregidaFecha: hoy(), corregidaPor: req.user.nombre });
+  if (!acc.cumplidaFecha) Object.assign(acc, { cumplidaFecha: hoy(), cumplidaPor: req.user.nombre });
   delete acc.huellaRechazo;
   log(doc, req.user, `Corrigió la actividad «${acc.actividad || 'sin nombre'}» y la envió a verificación (${def.short})`);
   await resultadoFilas(req);
@@ -951,6 +980,41 @@ app.post('/api/capas/:id/steps/:key/acciones/:accId/corregir', auth, withCapa, n
   if (!esResponsable(req.user, doc)) {
     await avisar({ para: correosResponsables(doc), titulo: `${doc.folio} · Actividad corregida`, mensaje: `${req.user.nombre} corrigió ${nombre} y la envió de nuevo a verificación.`, doc });
   }
+  await saveCapa(doc);
+  return res.json(doc);
+});
+
+/** El responsable de una acción, ya con su evidencia, la completa: pasa a verificación */
+app.post('/api/capas/:id/steps/:key/acciones/:accId/completar', auth, withCapa, noCerrada, withStep, async (req, res) => {
+  const { def, st, doc } = req;
+  const acc = filasDe(def, st).find((a) => a.id === req.params.accId);
+  if (!acc) return fail(res, 404, 'No se encontró la actividad.');
+  if (acc.cumplidaFecha || acc.verificacion === 'Verificado') return fail(res, 400, 'Esta acción ya está completada.');
+  if (!completaAccion(req.user, doc, def, acc)) return fail(res, 403, 'Solo el responsable de esta acción la completa.');
+  if (!soloArchivos(acc.evidencias).length) return fail(res, 400, 'Primero sube la evidencia de la acción.');
+  Object.assign(acc, { cumplidaFecha: hoy(), cumplidaPor: req.user.nombre });
+  const nombre = `la acción «${acc.actividad || 'sin nombre'}» (${def.short} · ${def.title})`;
+  log(doc, req.user, `Completó la acción «${acc.actividad || 'sin nombre'}» (${def.short})`);
+  if (st.done && def.verifica) {
+    await avisar({ para: await correosRol('verificador'), titulo: `${doc.folio} · Acción completada, por verificar`, mensaje: `${req.user.nombre} subió la evidencia y completó ${nombre} de la ${doc.folio}. Ya puedes verificarla.`, doc });
+  }
+  if (!esResponsable(req.user, doc)) {
+    await avisar({ para: correosResponsables(doc), titulo: `${doc.folio} · Acción completada`, mensaje: `${req.user.nombre} subió la evidencia y completó ${nombre}.${st.done ? ' Pasa a verificación.' : ''}`, doc });
+  }
+  await saveCapa(doc);
+  return res.json(doc);
+});
+
+/** Eliminar una acción: únicamente Nadia (puedeEliminar) */
+app.delete('/api/capas/:id/steps/:key/acciones/:accId', auth, withCapa, noCerrada, withStep, async (req, res) => {
+  const { def, st, doc } = req;
+  if (!puedeEliminar(req.user)) return fail(res, 403, 'No tienes permiso para eliminar acciones.');
+  const t = (def.tablas || []).find((x) => (Array.isArray(st.data?.[x]) ? st.data[x] : []).some((a) => a?.id === req.params.accId));
+  if (!t) return fail(res, 404, 'No se encontró la actividad.');
+  const acc = st.data[t].find((a) => a?.id === req.params.accId);
+  st.data = { ...st.data, [t]: st.data[t].filter((a) => a?.id !== acc.id) };
+  log(doc, req.user, `Eliminó la acción «${acc.actividad || 'sin nombre'}» (${def.short})`);
+  if (st.done && def.verifica) await resultadoFilas(req, req.user.rol === 'verificador' ? req.user : undefined);
   await saveCapa(doc);
   return res.json(doc);
 });
@@ -977,6 +1041,12 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
   st.fechaContestacion = hoy(); // siempre la fecha del servidor, no se puede manipular
   st.completadoPor = req.user.nombre;
   log(doc, req.user, `Completó ${def.short} · ${def.title}`);
+  for (const a of filasDe(def, st)) {
+    if (!a.cumplidaFecha && !accionAjena(doc, a)) Object.assign(a, { cumplidaFecha: hoy(), cumplidaPor: req.user.nombre });
+  }
+  const porCumplir = accionesPorCumplir(def, st);
+  const esperan = porCumplir.length
+    ? ` ${porCumplir.length === 1 ? 'Hay 1 acción' : `Hay ${porCumplir.length} acciones`} de otra persona (${[...new Set(porCumplir.map((a) => a.responsable).filter(Boolean))].join(', ')}) que aún no se cumple: la verificas cuando su responsable suba la evidencia y la complete.` : '';
   if (def.verifica) {
     // Lo rechazado vuelve a quedar por verificar (se guarda el motivo anterior); lo Verificado se conserva
     const corregido = st.verificacion?.resultado === 'Rechazado' || !!doc.rechazo;
@@ -1003,7 +1073,7 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
     if (!yaVerificado) await avisar({
       para: await correosRol('verificador'),
       titulo: `${doc.folio} · ${def.short} por verificar`,
-      mensaje: `${req.user.nombre} ${corregido ? 'corrigió y volvió a completar' : 'completó'} ${def.short} · ${def.title} de la ${doc.folio}. Tu fecha límite para verificarlo es ${fmtFecha(limiteVerificacion(doc, def))}.`,
+      mensaje: `${req.user.nombre} ${corregido ? 'corrigió y volvió a completar' : 'completó'} ${def.short} · ${def.title} de la ${doc.folio}. Tu fecha límite para verificarlo es ${fmtFecha(limiteVerificacion(doc, def))}.${esperan}`,
       doc,
     });
   }
@@ -1019,7 +1089,7 @@ app.post('/api/capas/:id/steps/:key/complete', auth, withCapa, withStep, editaPa
       titulo: `${doc.folio} · Se completaron las ${nombre}`,
       mensaje: `${req.user.nombre} completó las ${nombre} de la ${doc.folio} el ${fmtFecha(st.fechaContestacion)}. Estas son las acciones y sus responsables:`,
       doc,
-      extra: tablaAcciones(acciones.map((a) => ({ ...a, fecha: fmtFecha(a.fecha), estatus: a.verificacion === 'Pendiente' || !a.verificacion ? 'Por verificar' : a.verificacion })), 'Verificación'),
+      extra: tablaAcciones(acciones.map((a) => ({ ...a, fecha: fmtFecha(a.fecha), estatus: !a.cumplidaFecha && a.verificacion !== 'Verificado' ? 'Pendiente: subir evidencia y completar' : a.verificacion === 'Pendiente' || !a.verificacion ? 'Por verificar' : a.verificacion })), 'Estatus'),
     });
   }
   if (def.key === flow.planKey && flow.verifKey) {

@@ -11,7 +11,7 @@ import {
   AprobacionStep, CausaStep, ContencionStep, EquipoStep, PlanStep, PorquesStep, RegistroForm, ResponsableCampos, TratamientoStep, VerificacionPaso, W5H2Step,
 } from '../components/steps.jsx';
 import {
-  FLOWS, accionesDe, puedeEliminar, editaFechas, cambiaResponsable, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, nombresResponsables, responsablesDe, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
+  FLOWS, accionesDe, puedeEliminar, completaAccion, accionesPorCumplir, editaFechas, cambiaResponsable, capaEstado, diffDays, enviaCorreccion, filaCorregida, esResponsable, nombresResponsables, responsablesDe, filasDe, pendienteVerificar, subeEvidencia, faltaParaCompletar, fmtFecha, fmtFechaHora, hoy, pasoActual, pasosRechazados, pasosVencidos, pasosVerificables, puedeEditar,
   stepInfo, verifInfo, verificable, verCierre, verifResultado, decisionVerificacion } from '../../../shared/flows.js';
 
 const ICONOS = {
@@ -340,6 +340,9 @@ export default function CapaDetalle() {
     () => api(`/capas/${id}/steps/${selKey}/acciones/${accId}/evidencias`, { method: 'PATCH', body: { evidencias } }),
     'Evidencia guardada',
   );
+  // el responsable de una acción, con su evidencia, la completa; Nadia elimina acciones
+  const completarAccion = (accId) => accion(() => api(`/capas/${id}/steps/${selKey}/acciones/${accId}/completar`, { method: 'POST', body: {} }), '✓ Acción completada · pasa a verificación');
+  const eliminarAccion = (accId) => accion(() => api(`/capas/${id}/steps/${selKey}/acciones/${accId}`, { method: 'DELETE' }), 'Acción eliminada');
   const evidenciaVerif = (evidencias) => accion(() => api(`/capas/${id}/steps/${selKey}/evidencia-verificacion`, { method: 'PATCH', body: { evidencias } }));
   const eliminar = async () => {
     if (!window.confirm(`¿Eliminar definitivamente la ${doc.folio}? Esta acción no se puede deshacer.`)) return;
@@ -361,6 +364,11 @@ export default function CapaDetalle() {
     // paso completado con actividades rechazadas: el responsable de la CAPA las modifica o elimina sin reabrir el paso
     soloRechazadas: !!st.done && !doc.cerrada && (user.rol === 'admin' || esResponsable(user, doc)) && filasDe(def, st).some((r) => r.verificacion === 'Rechazado'),
     puedeEnviar: (r) => enviaCorreccion(user, doc, def, r),
+    hecho: !!st.done,
+    puedeCompletar: (r) => completaAccion(user, doc, def, r),
+    onCompletar: completarAccion,
+    borraAcciones: puedeEliminar(user),
+    onEliminarAccion: puedeEliminar(user) && !doc.cerrada ? eliminarAccion : null,
     // fecha de cada acción de un paso completado (solo Nadia)
     fechaAccion: puedeFechas && st.done ? (tabla, accId, fecha) => guardarFechas({ acciones: [{ paso: selKey, tabla, id: accId, fecha }] }) : null,
     onCorregir: (accId) => accion(
@@ -538,7 +546,7 @@ export default function CapaDetalle() {
               if (responsable && s.key === primeroPorLlenar?.key) return 'Requiere tu atención';
               // actividad a su cargo todavía sin evidencia
               if (!responsable && misAcciones.some((a) => a.def.key === s.key && a.row.verificacion === 'Rechazado' && subeEvidencia(user, doc, a.row))) return 'Requiere corrección';
-              if (!responsable && misAcciones.some((a) => a.def.key === s.key && subeEvidencia(user, doc, a.row) && !(a.row.evidencias || []).length)) return 'Requiere tu atención';
+              if (misAcciones.some((a) => a.def.key === s.key && completaAccion(user, doc, s, a.row))) return 'Requiere tu atención';
               if (user.rol === 'verificador' && s.verifica && pendienteVerificar(doc, s)) return 'Requiere tu verificación';
               if (user.rol === 'aprobador_final' && s.kind === 'aprobacion' && !sst.done && decisionVerificacion(doc)) return 'Requiere tu aprobación';
               return null;
@@ -590,7 +598,7 @@ export default function CapaDetalle() {
             {editable ? <Guardado estado={saving} />
               : propsVerif.soloRechazadas && def.tablas ? <Guardado estado={saving} />
               : st.done && !doc.cerrada && def.kind !== 'aprobacion'
-                ? <span className="saved"><Lock size={15} /> Completado · ya no se modifica</span>
+                ? <span className="saved"><Lock size={15} /> {accionesPorCumplir(def, st).length ? 'Completado · faltan acciones de su responsable' : 'Completado · ya no se modifica'}</span>
                 : <span className="saved"><Eye size={15} /> Solo lectura</span>}
           </div>
 

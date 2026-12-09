@@ -7,7 +7,7 @@ import { api, store } from '../api.js';
 import { useApp, puedeAprobar, puedeVerificar } from '../ctx.js';
 import { DateInput, EstadoPill, Segmented, StatusChip } from '../components/ui.jsx';
 import {
-  FLOWS, accionesDe, capaEstado, enviaCorreccion, fmtFecha, hoy, normalizar, porVerificar, subeEvidencia, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, nombresResponsables, puedeCrear, veIndicadores, verCierre } from '../../../shared/flows.js';
+  FLOWS, accionesDe, capaEstado, enviaCorreccion, fmtFecha, hoy, normalizar, porVerificar, subeEvidencia, progreso, stepInfo, textoBusqueda, diffDays, verifInfo, verifResultado, esResponsable, nombresResponsables, completaAccion, puedeCrear, veIndicadores, verCierre } from '../../../shared/flows.js';
 
 const iniciales = (n) => String(n || '?').split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
@@ -62,7 +62,7 @@ function Celda({ doc, def, st, today, cerrada, sinFecha }) {
   return (
     <td className={`mx-cell st-${info.code}`} title={titulo}>
       <div className="mx-date">{fmtFecha(st.done ? st.fechaContestacion : st.fechaCompromiso)}</div>
-      <div className="mx-sub">{st.done ? (verif ? '✓ verificado' : '✓ listo') : info.label}</div>
+      <div className="mx-sub">{st.done && info.code === 'done' ? (verif ? '✓ verificado' : '✓ listo') : info.label}</div>
     </td>
   );
 }
@@ -208,10 +208,11 @@ export default function Dashboard() {
     {
       for (const { def, row } of accionesDe(user, c)) {
         const corregir = row.verificacion === 'Rechazado' && enviaCorreccion(user, c, def, row);
-        if (!subeEvidencia(user, c, row) || (!corregir && (mio(c) || (row.evidencias || []).length))) continue;
+        const completar = completaAccion(user, c, def, row);
+        if (!corregir && !completar) continue;
         const d = row.fecha ? diffDays(today, row.fecha) : null;
         const info = d === null ? { code: 'pending', label: 'Sin fecha' } : d < 0 ? { code: 'overdue', label: `Vencida hace ${-d} d` } : { code: d <= 2 ? 'soon' : 'pending', label: d === 0 ? 'Vence hoy' : `Faltan ${d} d` };
-        pendientes.push({ c, paso: def.key, fila: row.id, def, info, fecha: row.fecha, txt: `${corregir ? 'Corregir acción rechazada' : 'Subir evidencia'}: ${row.actividad || 'actividad'} (${def.short})`, tipo: 'llenar', icon: <ClipboardList size={15} /> });
+        pendientes.push({ c, paso: def.key, fila: row.id, def, info, fecha: row.fecha, txt: `${corregir ? 'Corregir acción rechazada' : (row.evidencias || []).length ? 'Completar acción' : 'Subir evidencia y completar'}: ${row.actividad || 'actividad'} (${def.short})`, tipo: 'llenar', icon: <ClipboardList size={15} /> });
       }
     }
   }

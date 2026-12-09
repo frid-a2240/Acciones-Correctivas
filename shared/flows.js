@@ -210,7 +210,7 @@ export function nuevoDoc(tipo, header = {}, creadoPor = '') {
   reg.done = true;
   reg.fechaContestacion = h.fechaEmision;
   reg.completadoPor = creadoPor;
-  const doc = { tipo, folio: null, header: h, steps, rechazo: null, cerrada: false, historial: [], creadoPor, creado: new Date().toISOString() };
+  const doc = { tipo, folio: null, header: h, steps, rechazo: null, cerrada: false, historial: [], creadoPor, creado: new Date().toISOString(), cumplidasMigradas: true };
   recalc(doc);
   return doc;
 }
@@ -285,7 +285,15 @@ export function limiteAprobacion(doc) {
 const hace = (n) => `hace ${n} día${n === 1 ? '' : 's'}`;
 export function stepInfo(def, st, today = hoy(), cerrada = false) {
   if (!st) return { code: 'pending', label: 'Pendiente' };
-  if (st.done) return { code: 'done', label: 'Completado' };
+  if (st.done) {
+    const faltan = cerrada ? [] : accionesPorCumplir(def, st);
+    if (!faltan.length) return { code: 'done', label: 'Completado' };
+    const n = faltan.length === 1 ? '1 acción' : `${faltan.length} acciones`;
+    const primera = faltan.map((r) => r.fecha).filter(Boolean).sort()[0];
+    const d = primera ? diffDays(today, primera) : null;
+    if (d !== null && d < 0) return { code: 'overdue', label: `Pendiente · ${n} vencida${faltan.length > 1 ? 's' : ''}`, dias: -d, faltan };
+    return { code: d !== null && d <= 2 ? 'soon' : 'pending', label: `Pendiente · ${n}`, faltan };
+  }
   if (cerrada) return { code: 'pending', label: 'Sin llenar' };
   if (!st.fechaCompromiso) return { code: 'pending', label: 'Pendiente' };
   const d = diffDays(today, st.fechaCompromiso);
@@ -319,6 +327,19 @@ export const filaCorregida = (r) => r?.verificacion !== 'Rechazado' || r.huellaR
  */
 export const enviaCorreccion = (user, doc, def, row) => !!doc && !doc.cerrada && !!doc.steps[def.key]?.done && row?.verificacion === 'Rechazado'
   && (esRespAccion(user, row) || user?.rol === 'admin' || (!row.usuario && esResponsable(user, doc)));
+/**
+ * Cada acción se cumple cuando su responsable sube la evidencia y presiona «Completar acción».
+ * Las del responsable de la CAPA se cumplen al completar el paso. Hasta entonces el paso se ve «Pendiente».
+ */
+export const accionesPorCumplir = (def, st) => (st?.done ? filasDe(def, st).filter((r) => String(r.actividad || '').trim() && !r.cumplidaFecha && r.verificacion !== 'Verificado') : []);
+/** ¿La acción es de otra persona (no de los responsables de la CAPA)? */
+// (por usuario, o por correo en las anteriores; si solo se escribió un nombre, cuenta como del responsable de la CAPA)
+export const accionAjena = (doc, row) => !!(row?.usuario || row?.correo)
+  && !responsablesDe(doc).some((r) => esRespAccion({ usuario: r.responsableUsuario, email: r.responsableCorreo, nombre: r.responsable }, row));
+/** ¿Puede presionar «Completar acción»? Su responsable; si es del responsable de la CAPA, cuando el paso ya se completó (acciones agregadas después). */
+export const completaAccion = (user, doc, def, row) => !!doc && !doc.cerrada && !!row?.id && !row.cumplidaFecha
+  && !['Verificado', 'Rechazado'].includes(row.verificacion) && !!String(row.actividad || '').trim()
+  && (accionAjena(doc, row) ? (esRespAccion(user, row) || (!row.usuario && esResponsable(user, doc))) : (!!doc.steps[def.key]?.done && (esRespAccion(user, row) || esResponsable(user, doc))));
 /** Qué falta para poder completar el paso (texto), o null si ya se puede */
 export function faltaParaCompletar(def, st) {
   const faltan = Object.entries(def?.obligatorias || {})
@@ -346,6 +367,7 @@ export function verifInfo(doc, def, today = hoy()) {
   if (res === 'Verificado') return { code: 'done', label: 'Verificado', resultado: res, limite: null };
   if (res === 'Rechazado') return { code: 'overdue', label: 'Rechazado', resultado: res, limite: null };
   if (!st?.done || doc.cerrada) return { code: 'pending', label: 'Sin verificar', resultado: res, limite: null };
+  if (accionesPorCumplir(def, st).length && !pendienteVerificar(doc, def)) return { code: 'pending', label: 'Esperando acciones', resultado: res, limite: null };
   const limite = limiteVerificacion(doc, def);
   const d = diffDays(today, limite);
   const code = d < 0 ? 'overdue' : d <= 2 ? 'soon' : 'pending';
@@ -354,8 +376,14 @@ export function verifInfo(doc, def, today = hoy()) {
 }
 /** Pasos completados que el verificador aún no marca */
 /** ¿El paso tiene algo por verificar? (completado y sin marca, o con alguna actividad corregida esperando verificación) */
-export const pendienteVerificar = (doc, def) => !!doc.steps[def.key]?.done
-  && (verifResultado(doc, def) === 'Pendiente' || filasDe(def, doc.steps[def.key]).some((r) => (r.verificacion || 'Pendiente') === 'Pendiente'));
+export const pendienteVerificar = (doc, def) => {
+  const st = doc.steps[def.key];
+  if (!st?.done) return false;
+  const filas = filasDe(def, st);
+  if (!filas.length) return verifResultado(doc, def) === 'Pendiente';
+  // acciones: solo las que su responsable ya completó (las demás esperan su evidencia)
+  return filas.some((r) => (r.verificacion || 'Pendiente') === 'Pendiente' && (!!r.cumplidaFecha || !String(r.actividad || '').trim()));
+};
 export const porVerificar = (doc) => (doc.cerrada ? [] : pasosVerificables(doc).filter((d) => pendienteVerificar(doc, d)));
 export const pasosRechazados = (doc) => (doc.cerrada ? [] : pasosVerificables(doc).filter((d) => verifResultado(doc, d) === 'Rechazado'));
 export const todoVerificado = (doc) => pasosVerificables(doc).every((d) => doc.steps[d.key].done && verifResultado(doc, d) === 'Verificado');
@@ -464,7 +492,8 @@ export const ELIMINAN_CAPAS = ['204851'];
 // sin avisos a nadie: para pasar al sistema las CAPAs que se llevaban a mano. 204851: Nadia
 export const EDITAN_FECHAS = ['204851'];
 export const editaFechas = (user) => !!user && EDITAN_FECHAS.includes(String(user.usuario || '').toLowerCase());
-export const puedeEliminar = (user) => !!user && (user.rol === 'admin' || ELIMINAN_CAPAS.includes(String(user.usuario || '').toLowerCase()));
+// Únicamente ellos (ni el administrador): eliminan CAPAs y acciones
+export const puedeEliminar = (user) => !!user && ELIMINAN_CAPAS.includes(String(user.usuario || '').toLowerCase());
 // El límite de cierre de la CAPA solo lo ven verificador, aprobadores y administrador: a los participantes
 // los confunde (cada fase tiene su propia fecha límite)
 export const verCierre = (user) => !!user && user.rol !== 'participante';
