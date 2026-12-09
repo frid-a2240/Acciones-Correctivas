@@ -938,6 +938,14 @@ function mezclarEvidencias(previas, nuevas, user) {
   return [...lista, ...ajenas];
 }
 
+/** Una acción completada a la que le quitaron toda la evidencia (y aún sin verificar) vuelve a quedar pendiente */
+function sinEvidenciaPendiente(a) {
+  if (a.cumplidaFecha && !soloArchivos(a.evidencias).length && (a.verificacion || 'Pendiente') === 'Pendiente') {
+    delete a.cumplidaFecha;
+    delete a.cumplidaPor;
+  }
+}
+
 /** Aviso a la persona que quedó a cargo de una actividad */
 async function avisarAsignacion(req, a) {
   const { doc, def } = req;
@@ -965,6 +973,7 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa
   if (!Array.isArray(req.body?.evidencias)) return fail(res, 400, 'Evidencia no válida.');
   const antes = new Set(soloArchivos(acc.evidencias).map((f) => f.url));
   acc.evidencias = mezclarEvidencias(acc.evidencias, req.body.evidencias, req.user);
+  sinEvidenciaPendiente(acc);
   const nuevas = acc.evidencias.filter((f) => !antes.has(f.url)).length;
   if (nuevas) log(doc, req.user, `Subió evidencia${acc.verificacion === 'Rechazado' ? ' corregida' : ''} de la actividad «${acc.actividad || 'sin nombre'}» (${def.short})`);
   // Aviso (notificación y correo) al responsable de la CAPA cada vez que el de la actividad sube evidencia
@@ -1014,6 +1023,7 @@ app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, wit
       const a = { ...p };
       for (const k of CAMPOS_FILA) if (k in n) a[k] = typeof n[k] === 'string' ? n[k] : '';
       a.evidencias = mezclarEvidencias(p.evidencias, n.evidencias, req.user);
+      sinEvidenciaPendiente(a);
       if (a.usuario && a.usuario !== p.usuario && a.usuario !== req.user.usuario) asignadas.push(a);
       out.push(a);
     }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, huellaFila, problemaAnalizar, accionAjena } from '../shared/flows.js';
+import { FLOWS, AUDITORIA, nuevoDoc, addDays, hoy, recalc, nuevoIdFila, filasDe, huellaFila, problemaAnalizar } from '../shared/flows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -214,8 +214,8 @@ export async function normalizarDocs() {
       }
     }
     // Cada acción se cumple cuando su responsable sube la evidencia y presiona «Completar acción» (antes no existía).
-    // Una sola vez, en pasos ya completados: cuentan como cumplidas las del responsable de la CAPA, las ya verificadas
-    // o rechazadas y las que ya tienen evidencia. Las de otra persona sin evidencia quedan pendientes.
+    // Una sola vez, en pasos ya completados: cuentan como cumplidas las ya verificadas o rechazadas y las que ya tienen
+    // evidencia. Las que no tienen evidencia quedan pendientes (también las del responsable de la CAPA).
     if (!doc.cumplidasMigradas) {
       for (const def of (FLOWS[doc.tipo]?.steps || []).filter((x) => x.tablas)) {
         const st = doc.steps?.[def.key];
@@ -223,13 +223,28 @@ export async function normalizarDocs() {
         for (const a of filasDe(def, st)) {
           if (a.cumplidaFecha) continue;
           const evid = (Array.isArray(a.evidencias) ? a.evidencias : []).filter((f) => f?.url);
-          if (['Verificado', 'Rechazado'].includes(a.verificacion) || evid.length || !accionAjena(doc, a)) {
+          if (['Verificado', 'Rechazado'].includes(a.verificacion) || evid.length) {
             a.cumplidaFecha = evid.map((f) => f.fecha).filter(Boolean).sort().pop() || st.fechaContestacion || hoy();
             a.cumplidaPor = a.responsable || st.completadoPor || '';
           }
         }
       }
       doc.cumplidasMigradas = true;
+    }
+    // Antes, las acciones del responsable de la CAPA se daban por completadas al completar el paso aunque no tuvieran
+    // evidencia. Una sola vez: las que siguen por verificar y no tienen evidencia vuelven a quedar pendientes, con su
+    // botón «Completar acción» (las ya verificadas o rechazadas no se tocan).
+    if (!doc.cumplidasConEvidencia) {
+      for (const def of (FLOWS[doc.tipo]?.steps || []).filter((x) => x.tablas)) {
+        for (const a of filasDe(def, doc.steps?.[def.key] || {})) {
+          const evid = (Array.isArray(a.evidencias) ? a.evidencias : []).filter((f) => f?.url);
+          if (a.cumplidaFecha && !evid.length && !['Verificado', 'Rechazado'].includes(a.verificacion)) {
+            delete a.cumplidaFecha;
+            delete a.cumplidaPor;
+          }
+        }
+      }
+      doc.cumplidasConEvidencia = true;
     }
     // Paso del problema a analizar ya completado (CAPA F4 / 5W+2H F3): queda fijo (ya no se toma en vivo del 5W+2H)
     const defProb = FLOWS[doc.tipo]?.steps.find((s) => s.problema);

@@ -210,7 +210,7 @@ export function nuevoDoc(tipo, header = {}, creadoPor = '') {
   reg.done = true;
   reg.fechaContestacion = h.fechaEmision;
   reg.completadoPor = creadoPor;
-  const doc = { tipo, folio: null, header: h, steps, rechazo: null, cerrada: false, historial: [], creadoPor, creado: new Date().toISOString(), cumplidasMigradas: true };
+  const doc = { tipo, folio: null, header: h, steps, rechazo: null, cerrada: false, historial: [], creadoPor, creado: new Date().toISOString(), cumplidasMigradas: true, cumplidasConEvidencia: true };
   recalc(doc);
   return doc;
 }
