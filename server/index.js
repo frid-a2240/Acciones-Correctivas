@@ -1001,6 +1001,7 @@ const CAMPOS_FILA = ['actividad', 'responsable', 'usuario', 'correo', 'fecha'];
 app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, withStep, async (req, res) => {
   const { def, st, doc } = req;
   if (!def.tablas || !st.done) return fail(res, 400, 'Este paso no tiene actividades rechazadas que corregir.');
+  if (doc.verificacion) return fail(res, 400, 'Ya está todo verificado: ya no se agregan ni modifican acciones.');
   if (req.user.rol !== 'admin' && !esResponsable(req.user, doc)) return fail(res, 403, SOLO_LECTURA);
   const data = req.body?.data || {};
   let cambios = 0;
