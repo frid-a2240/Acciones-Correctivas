@@ -641,6 +641,77 @@ app.patch('/api/capas/:id/responsables', auth, withCapa, noCerrada, async (req, 
   res.json(doc);
 });
 
+/**
+ * Cambiar de responsable en VARIAS CAPAs a la vez (de un usuario a otro, por número de empleado). Solo las abiertas.
+ * Sin confirmar: solo regresa la lista de las que cambiarían. Confirmado: hace el mismo cambio que «Cambiar» en cada una
+ * (queda en su historial) y manda UN solo correo al que entra (con la lista) y UNO al que sale.
+ * Lo usa server/cambiar-responsable-lote.js (comando para correr en el servidor).
+ */
+app.post('/api/responsables/cambio-lote', auth, async (req, res) => {
+  if (req.user.rol !== 'admin' && !CREAN_CAPAS.includes(req.user.rol)) return fail(res, 403, 'Solo quien emite las CAPAs (o el administrador) puede cambiar al responsable.');
+  const b = req.body || {};
+  const de = await datosResponsable(b.de);
+  const nuevo = await datosResponsable(b.a);
+  if (!de) return fail(res, 400, `No se encontró al usuario ${b.de || ''} (el responsable actual).`);
+  if (!nuevo) return fail(res, 400, `No se encontró al usuario ${b.a || ''} (el nuevo responsable).`);
+  if (de.responsableUsuario.toLowerCase() === nuevo.responsableUsuario.toLowerCase()) return fail(res, 400, 'Es la misma persona.');
+  const mismo = (r, u) => String(r.responsableUsuario || '').toLowerCase() === u.responsableUsuario.toLowerCase();
+  const ids = (await allCapas()).filter((d) => !d.cerrada && responsablesDe(d).some((r) => mismo(r, de))).map((d) => d.id).reverse();
+  const resumen = (d) => ({ id: d.id, folio: d.folio, descripcion: d.header.descripcion || '' });
+  if (!b.confirmar) {
+    const lista = [];
+    for (const id of ids) lista.push(resumen(await getCapa(id)));
+    return res.json({ de: de.responsable, a: nuevo.responsable, aTieneCorreo: !!nuevo.responsableCorreo, capas: lista });
+  }
+  const sinCorreo = await correoResponsable(nuevo, b.correo);
+  if (sinCorreo) return fail(res, 400, sinCorreo);
+  const hechas = [];
+  for (const id of ids) {
+    await enTurno(claveCapa(id), async () => {
+      const doc = await getCapa(id);
+      if (!doc || doc.cerrada || !responsablesDe(doc).some((r) => mismo(r, de))) return;
+      const nombresAntes = nombresResponsables(doc);
+      const h = doc.header;
+      const otros = (Array.isArray(h.otrosResponsables) ? h.otrosResponsables : []).filter((r) => !mismo(r, nuevo));
+      if (mismo(h, de)) {
+        Object.assign(h, nuevo, { otrosResponsables: otros });
+      } else {
+        const yaEsPrincipal = mismo(h, nuevo);
+        h.otrosResponsables = otros.flatMap((r) => (mismo(r, de) ? (yaEsPrincipal ? [] : [{ ...nuevo }]) : [r]));
+      }
+      log(doc, req.user, `Cambió al responsable: ${nombresAntes} → ${nombresResponsables(doc)}`);
+      await saveCapa(doc);
+      const fase = pasoActual(doc);
+      const vence = fase && !['verificacion', 'aprobacion'].includes(fase.kind) && doc.steps[fase.key]?.fechaCompromiso
+        ? `fase en curso ${fase.short} · ${fase.title}, vence el ${fmtFecha(doc.steps[fase.key].fechaCompromiso)}` : '';
+      hechas.push({ ...resumen(doc), label: flowOf(doc).label, vence, doc });
+    });
+  }
+  if (hechas.length) {
+    const lista = (conFecha) => `<ul style="margin:8px 0;padding-left:20px">${hechas.map((x) => `<li style="margin:4px 0"><a href="${esc(linkCapa(x.doc))}"><b>${esc(x.folio)}</b></a> · ${esc(x.descripcion.length > 110 ? `${x.descripcion.slice(0, 110)}…` : x.descripcion)}${conFecha && x.vence ? `<br><span style="color:#666">${esc(x.vence)}</span>` : ''}</li>`).join('')}</ul>`;
+    const n = hechas.length === 1 ? 'la siguiente CAPA / 5W+2H' : `las siguientes ${hechas.length} CAPAs / 5W+2H`;
+    // notificación en la campanita por cada una; correo, uno solo con la lista
+    const cuantas = hechas.length === 1 ? '1 CAPA / 5W+2H' : `${hechas.length} CAPAs / 5W+2H`;
+    const titEntra = `Se te asignó como responsable de ${cuantas}`;
+    for (const x of hechas) await q('INSERT INTO notifications (email, titulo, mensaje, capa_id) VALUES ($1, $2, $3, $4)', [nuevo.responsableCorreo.toLowerCase(), `${x.folio} · Se te asignó como responsable`, `${req.user.nombre} te asignó como responsable de la ${x.label} ${x.folio} (antes: ${de.responsable}).`, x.id]);
+    enviarCorreo({
+      to: [nuevo.responsableCorreo],
+      subject: titEntra,
+      html: plantilla({ titulo: titEntra, mensaje: esc(`${req.user.nombre} te asignó como responsable de ${n} (antes estaban a cargo de ${de.responsable}).${await invitacion(nuevo.responsableUsuario)}`), extra: lista(true), url: APP_URL, boton: 'Abrir sistema' }),
+    });
+    if (de.responsableCorreo) {
+      const titSale = `Ya no eres responsable de ${cuantas}`;
+      for (const x of hechas) await q('INSERT INTO notifications (email, titulo, mensaje, capa_id) VALUES ($1, $2, $3, $4)', [de.responsableCorreo.toLowerCase(), `${x.folio} · Ya no eres responsable`, `${req.user.nombre} cambió al responsable de la ${x.label} ${x.folio}: ahora es ${nuevo.responsable}.`, x.id]);
+      enviarCorreo({
+        to: [de.responsableCorreo],
+        subject: titSale,
+        html: plantilla({ titulo: titSale, mensaje: esc(`${req.user.nombre} cambió al responsable de ${n}: ahora ${hechas.length === 1 ? 'está' : 'están'} a cargo de ${nuevo.responsable}. Ya no necesitas llenarlas.`), extra: lista(false), url: APP_URL, boton: 'Abrir sistema' }),
+      });
+    }
+  }
+  return res.json({ de: de.responsable, a: nuevo.responsable, cambiadas: hechas.map(({ doc, ...x }) => x) });
+});
+
 app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, async (req, res) => {
   const { st, doc, def } = req;
   const b = req.body || {};
