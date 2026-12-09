@@ -220,10 +220,8 @@ const useVerificadores = () => {
 };
 
 /** Tabla de actividades con su verificación (solo el verificador) y su propia evidencia */
-function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, tabla = 'acciones', fechaAccion, hecho, puedeCompletar, onCompletar, borraAcciones, onEliminarAccion }) {
+function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, tabla = 'acciones', fechaAccion, hecho, puedeCompletar, onCompletar, onEliminarAccion }) {
   const { user } = useApp();
-  // las vacías (agregadas por error) sí se quitan; las que ya tienen algo, solo Nadia
-  const conDatos = (r) => !!(String(r.actividad || '').trim() || String(r.responsable || '').trim() || (r.evidencias || []).length);
   // cada quien quita solo los archivos que subió (el administrador, cualquiera)
   const quitaArchivo = (f) => user?.rol === 'admin' || !f.subidoPor || f.subidoPor === user?.nombre;
   const cols = [
@@ -257,7 +255,6 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
       readOnly={!editable}
       empty={empty}
       filaFija={fija}
-      sinQuitar={(r) => !borraAcciones && conDatos(r)}
       addLabel={soloRechazadas ? 'Agregar otra acción' : undefined}
       detalle={(r, i, setRow) => {
         // el responsable de esta actividad (aunque no llene la CAPA) sube aquí su evidencia

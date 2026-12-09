@@ -653,10 +653,6 @@ app.patch('/api/capas/:id/steps/:key', auth, withCapa, withStep, editaPaso, asyn
       if (!(t in data)) continue;
       const previas = Array.isArray(st.data?.[t]) ? st.data[t] : [];
       data[t] = conservarVerificacion(Array.isArray(data[t]) ? data[t] : [], previas, req.user);
-      if (!puedeEliminar(req.user)) {
-        const siguen = new Set(data[t].map((a) => a.id));
-        for (const a of previas) if (a?.id && !siguen.has(a.id) && filaConDatos(a)) data[t].push(a);
-      }
       const quedan = new Set(data[t].map((a) => a.id));
       for (const a of previas) {
         if (a?.verificacion === 'Rechazado' && !quedan.has(a.id)) log(doc, req.user, `Eliminó la actividad rechazada «${a.actividad || 'sin nombre'}» (${def.short})`, a.verifComentario);
@@ -905,14 +901,13 @@ app.patch('/api/capas/:id/steps/:key/acciones/:accId/evidencias', auth, withCapa
 const CAMPOS_FILA = ['actividad', 'responsable', 'usuario', 'correo', 'fecha'];
 /**
  * Paso completado con actividades rechazadas: el responsable de la CAPA (o el administrador), sin reabrir el paso,
- * modifica las rechazadas y las que aún no se cumplen, y puede agregar acciones nuevas. Eliminar, solo Nadia (puedeEliminar).
+ * modifica o elimina las rechazadas y las que aún no se cumplen, y puede agregar acciones nuevas.
  */
 app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, withStep, async (req, res) => {
   const { def, st, doc } = req;
   if (!def.tablas || !st.done) return fail(res, 400, 'Este paso no tiene actividades rechazadas que corregir.');
   if (req.user.rol !== 'admin' && !esResponsable(req.user, doc)) return fail(res, 403, SOLO_LECTURA);
   const data = req.body?.data || {};
-  const borra = puedeEliminar(req.user);
   const editable = (p) => p?.verificacion === 'Rechazado' || (!p?.cumplidaFecha && p?.verificacion !== 'Verificado');
   let cambios = 0;
   const asignadas = [];
@@ -926,7 +921,6 @@ app.patch('/api/capas/:id/steps/:key/rechazadas', auth, withCapa, noCerrada, wit
       if (!editable(p)) { out.push(p); continue; }
       const n = nuevas.get(p.id);
       if (!n) {
-        if (!borra && filaConDatos(p)) { out.push(p); continue; } // solo Nadia elimina acciones
         cambios += 1;
         if (filaConDatos(p)) log(doc, req.user, `Eliminó la actividad «${p.actividad || 'sin nombre'}» (${def.short})`, p.verifComentario);
         continue;

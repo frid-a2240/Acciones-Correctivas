@@ -367,7 +367,6 @@ export default function CapaDetalle() {
     hecho: !!st.done,
     puedeCompletar: (r) => completaAccion(user, doc, def, r),
     onCompletar: completarAccion,
-    borraAcciones: puedeEliminar(user),
     onEliminarAccion: puedeEliminar(user) && !doc.cerrada ? eliminarAccion : null,
     // fecha de cada acción de un paso completado (solo Nadia)
     fechaAccion: puedeFechas && st.done ? (tabla, accId, fecha) => guardarFechas({ acciones: [{ paso: selKey, tabla, id: accId, fecha }] }) : null,
