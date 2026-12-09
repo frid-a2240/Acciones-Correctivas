@@ -349,9 +349,6 @@ export const completaAccion = (user, doc, def, row) => !!doc && !doc.cerrada && 
 export const respModificaAccion = (doc, r) => !!r && r.verificacion !== 'Verificado' && (accionAjena(doc, r)
   ? (!!r.agregadaTrasCompletar && !r.cumplidaFecha && (r.verificacion || 'Pendiente') === 'Pendiente' && !(r.evidencias || []).length)
   : (r.verificacion === 'Rechazado' || !r.cumplidaFecha));
-/** Paso ya completado: ¿el responsable de la CAPA puede eliminar esta acción? La rechazada, o una que agregó después y que aún no tiene evidencia */
-export const respEliminaAccion = (doc, r) => !!r && (r.verificacion === 'Rechazado'
-  || (!!r.agregadaTrasCompletar && !r.cumplidaFecha && (r.verificacion || 'Pendiente') === 'Pendiente' && !(r.evidencias || []).length));
 /** Qué falta para poder completar el paso (texto), o null si ya se puede */
 export function faltaParaCompletar(def, st) {
   const faltan = Object.entries(def?.obligatorias || {})
@@ -505,6 +502,7 @@ export const ELIMINAN_CAPAS = ['204851'];
 export const EDITAN_FECHAS = ['204851'];
 export const editaFechas = (user) => !!user && EDITAN_FECHAS.includes(String(user.usuario || '').toLowerCase());
 // Únicamente ellos (ni el administrador): eliminan CAPAs y acciones
+// (también es quien elimina acciones: contención, plan de acción y tratamiento; nadie más, ni el administrador)
 export const puedeEliminar = (user) => !!user && ELIMINAN_CAPAS.includes(String(user.usuario || '').toLowerCase());
 // El límite de cierre de la CAPA solo lo ven verificador, aprobadores y administrador: a los participantes
 // los confunde (cada fase tiene su propia fecha límite)

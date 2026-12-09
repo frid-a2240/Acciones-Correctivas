@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalendarClock, CircleCheck, Clock, Fish, Lightbulb, ListChecks, Mail, MessageCircleQuestion, Paperclip, Plus, Send, ShieldAlert, ShieldCheck, Users, Wand2, Wrench, X } from 'lucide-react';
+import { CalendarClock, CircleCheck, Clock, Fish, Lightbulb, ListChecks, Mail, MessageCircleQuestion, Paperclip, Plus, Send, ShieldAlert, ShieldCheck, Users, Wand2, Trash2, Wrench, X } from 'lucide-react';
 import { useApp } from '../ctx.js';
 import {
   CLASIFICACIONES, FLOWS, PREGUNTAS_5W2H, VERIF_DIAS, APROB_DIAS, diasVerificacion, addDays, clasificacionesDe, decisionVerificacion,
@@ -220,9 +220,9 @@ const useVerificadores = () => {
 };
 
 /** Tabla de actividades con su verificación (solo el verificador) y su propia evidencia */
-function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, tabla = 'acciones', fechaAccion, hecho, puedeCompletar, onCompletar, eliminaAcciones, modificaAccion, eliminaEnCorreccion }) {
+function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerificar, legado, empty, que = 'actividad', puedeSubir, onEvidencia, soloRechazadas, puedeEnviar, onCorregir, tabla = 'acciones', fechaAccion, hecho, puedeCompletar, onCompletar, modificaAccion, onEliminarAccion }) {
   const { user } = useApp();
-  // eliminar acciones con datos: solo el responsable de la CAPA; al corregir un rechazo, solo las rechazadas (las vacías, cualquiera)
+  // eliminar acciones con datos: únicamente Nadia, con su botón «Eliminar acción» (los renglones vacíos, cualquiera que edite)
   const conDatos = (r) => !!(String(r.actividad || '').trim() || String(r.responsable || '').trim() || (r.evidencias || []).length);
   // cada quien quita solo los archivos que subió (el administrador, cualquiera)
   const quitaArchivo = (f) => user?.rol === 'admin' || !f.subidoPor || f.subidoPor === user?.nombre;
@@ -246,10 +246,9 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
     },
   ];
   // Paso completado con actividades rechazadas: el responsable de la CAPA modifica SUS acciones (rechazadas o sin cumplir) y puede
-  // agregar más; las de otras personas solo las ve (las corrige quien la tiene), aunque puede eliminar la rechazada
-  const borraEnCorr = (r) => !!eliminaAcciones && !!eliminaEnCorreccion?.(r);
+  // agregar más; las de otras personas solo las ve (las corrige quien la tiene)
   const soloVer = (r) => !!soloRechazadas && !modificaAccion?.(r);
-  const fija = (r) => r.verificacion === 'Verificado' || (soloVer(r) && !borraEnCorr(r));
+  const fija = (r) => r.verificacion === 'Verificado' || soloVer(r);
   const editable = !readOnly || !!soloRechazadas;
   return (
     <ActionTable
@@ -261,7 +260,7 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
       empty={empty}
       filaFija={fija}
       filaSoloVer={soloVer}
-      sinQuitar={(r) => conDatos(r) && (!eliminaAcciones || (!!soloRechazadas && !borraEnCorr(r)))}
+      sinQuitar={conDatos}
       nueva={soloRechazadas ? { agregadaTrasCompletar: true } : undefined}
       addLabel={soloRechazadas ? 'Agregar otra acción' : undefined}
       detalle={(r, i, setRow) => {
@@ -279,6 +278,11 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
               </div>
             );
           })()}
+          {!editable && onEliminarAccion && r.id && (
+            <div className="acc-borrar">
+              <button type="button" className="del-txt" onClick={() => window.confirm(`¿Eliminar la acción «${r.actividad || 'sin nombre'}» con su evidencia? Queda en el historial.`) && onEliminarAccion(r.id)}><Trash2 size={14} /> Eliminar acción</button>
+            </div>
+          )}
           {r.verificacion === 'Rechazado' && r.verifComentario && (
             <div className="verif-motivo"><b>Rechazada:</b> {r.verifComentario}</div>
           )}
@@ -291,7 +295,7 @@ function TablaActividades({ rows = [], onChange, readOnly, canVerify, onVerifica
                 <span>
                   {envia
                     ? (lista ? 'Listo: envía la corrección para que se verifique de nuevo.' : 'Sube la evidencia corregida y después presiona «Enviar corrección».')
-                    : `Acción pendiente por resolver de ${r.responsable || 'su responsable'}: la corrige y la envía de nuevo a verificación.${soloRechazadas ? (eliminaAcciones ? ' Tú no necesitas hacer nada; solo si ya no aplica, puedes eliminarla y agregar otra.' : '') : ''}`}
+                    : `Acción pendiente por resolver de ${r.responsable || 'su responsable'}: la corrige y la envía de nuevo a verificación.${soloRechazadas ? ' Tú no necesitas hacer nada.' : ''}`}
                 </span>
                 {envia && <button type="button" className="btn primary sm" disabled={!lista} onClick={() => onCorregir(r.id)}><Send size={14} /> Enviar corrección</button>}
               </div>

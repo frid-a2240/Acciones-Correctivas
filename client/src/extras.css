@@ -623,3 +623,6 @@ fieldset.ro .del-txt { display: none; }
 
 /* Acción de otra persona que aún no se cumple (en vez de la verificación) */
 .acc-espera { color: #9a6700; font-weight: 600; }
+.acc-borrar { display: flex; justify-content: flex-end; margin-top: 6px; }
+.acc-borrar .del-txt { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12.5px; font-weight: 600; color: #c62828; background: #fff5f5; border: 1px solid #f3c4c4; border-radius: 8px; padding: 3px 10px; cursor: pointer; }
+.acc-borrar .del-txt:hover { background: #fde3e3; border-color: #e05252; }
